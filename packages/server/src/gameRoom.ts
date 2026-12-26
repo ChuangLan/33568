@@ -315,6 +315,40 @@ export class GameRoom {
     this.startRound();
   }
 
+  endGame(requesterId: string): void {
+    if (this.phase === 'LOBBY') throw new Error('游戏尚未开始');
+    const req = this.getPlayer(requesterId);
+    if (!req?.isHost) throw new Error('只有房主可以结束游戏');
+    this.clearTimers();
+    this.phase = 'LOBBY';
+    this.playSubPhase = 'TURN_NORMAL';
+    this.roundNumber = 0;
+    this.currentTurnPlayerId = null;
+    this.lastPlay = null;
+    this.passedPlayerIds.clear();
+    this.interceptClosed = true;
+    this.extendNotice = false;
+    this.tribute = null;
+    this.negotiate = null;
+    this.teamProgress = null;
+    this.lastRoundSummary = null;
+    this.finishOrder = [];
+    this.prevFirstFinisherId = null;
+    this.prevCaughtIds = [];
+    this.prevFinishOrder = [];
+    this.prevRemainingCounts = {};
+    for (const p of this.players) {
+      p.hand = [];
+      p.finishedOrder = null;
+      p.lastAction = undefined;
+      p.soloScore = 0;
+      p.autoPlay = p.isBot;
+      p.ready = p.isBot || p.isHost;
+    }
+    this.pushAnnouncement('房主结束了当前游戏，返回房间准备页');
+    this.broadcast();
+  }
+
   private startRound(): void {
     this.clearTimers();
     this.roundNumber += 1;
@@ -824,8 +858,8 @@ export class GameRoom {
     const nextPlayer = this.findNextActivePlayer(player.seat);
     this.currentTurnPlayerId = nextPlayer ? nextPlayer.id : null;
 
-    // Open intercept window ONLY if non-joker single or pair
-    if (isInterceptableCombo(combo) && this.config.interceptWindowSec > 0) {
+    // Open intercept window ONLY if non-joker single (ordinary pair cannot be 点)
+    if (isInterceptableCombo(combo, false) && this.config.interceptWindowSec > 0) {
       this.interceptClosed = false;
       this.playSubPhase = 'INTERCEPT_WINDOW';
       this.startPhaseTimeout(this.config.interceptWindowSec, () => {
@@ -888,7 +922,8 @@ export class GameRoom {
     if (player.hand.length === 0) throw new Error('你已出完手牌');
 
     const cards = this.extractCardsFromHand(player, cardIds);
-    const kind = checkIntercept(cards, this.lastPlay.combo);
+    const inChain = this.playSubPhase === 'INTERCEPT_CHAIN';
+    const kind = checkIntercept(cards, this.lastPlay.combo, inChain);
     if (!kind) throw new Error('不满足点/岔条件');
 
     const combo = evaluateCombo(cards, this.currentHuiRank, this.config.enable33568)!;
@@ -930,7 +965,8 @@ export class GameRoom {
     const player = this.getPlayer(playerId)!;
     if (player.hand.length === 0) throw new Error('你已出完手牌');
     if (player.extendRemaining <= 0) throw new Error('本场延长次数已用完');
-    if (findPlayableIntercepts(player.hand, this.lastPlay.combo).length === 0) {
+    const inChain = this.playSubPhase === 'INTERCEPT_CHAIN';
+    if (findPlayableIntercepts(player.hand, this.lastPlay.combo, inChain).length === 0) {
       throw new Error('手中没有可用的点/岔，不能使用延长');
     }
 

@@ -95,6 +95,9 @@ export class RoomManager {
         case 'START_GAME':
           room.startGame(pid);
           break;
+        case 'END_GAME':
+          room.endGame(pid);
+          break;
         case 'NEXT_ROUND':
           room.nextRound(pid);
           break;

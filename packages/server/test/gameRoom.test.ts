@@ -48,6 +48,12 @@ describe('GameRoom state machine', () => {
     const nextId = room.currentTurnPlayerId!;
     room.handlePass(nextId);
     expect(room.interceptClosed).toBe(true);
+
+    // Host can end the game and return to LOBBY; non-host cannot
+    expect(() => room.endGame(p2.id)).toThrow('只有房主可以结束游戏');
+    room.endGame(p1.id);
+    expect(room.phase).toBe('LOBBY');
+    expect(room.players.every((p) => p.hand.length === 0)).toBe(true);
     room.destroy();
   });
 });

@@ -60,7 +60,11 @@ describe('4-Bot Full Match Simulation', () => {
         if (room.phase === 'PLAYING' && room.lastPlay && !room.interceptClosed) {
           for (const p of room.players) {
             if (p.id !== room.lastPlay.playerId && p.hand.length > 0) {
-              const options = findPlayableIntercepts(p.hand, room.lastPlay.combo);
+              const options = findPlayableIntercepts(
+                p.hand,
+                room.lastPlay.combo,
+                room.playSubPhase === 'INTERCEPT_CHAIN'
+              );
               if (options.length > 0) {
                 room.handleIntercept(p.id, room.lastPlay.playSeq, options[0].map((c) => c.id));
                 interceptCount += 1;
@@ -199,7 +203,11 @@ describe('4-Bot Full Match Simulation', () => {
       if (room.phase === 'PLAYING' && room.lastPlay && !room.interceptClosed) {
         for (const p of room.players) {
           if (p.id !== room.lastPlay.playerId && p.hand.length > 0) {
-            const opts = findPlayableIntercepts(p.hand, room.lastPlay.combo);
+            const opts = findPlayableIntercepts(
+              p.hand,
+              room.lastPlay.combo,
+              room.playSubPhase === 'INTERCEPT_CHAIN'
+            );
             if (opts.length > 0) {
               if (extensions === 0 && p.extendRemaining > 0) {
                 room.handleExtendIntercept(p.id, room.lastPlay.playSeq);
