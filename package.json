@@ -1,0 +1,19 @@
+{
+  "name": "poker-33568",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:server": "npm run dev --workspace=@poker33568/server",
+    "dev:web": "npm run dev --workspace=@poker33568/web",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "npm run typecheck --workspace=@poker33568/shared && npm run typecheck --workspace=@poker33568/server && npm run typecheck --workspace=@poker33568/web",
+    "build": "npm run build --workspace=@poker33568/web && npm run build --workspace=@poker33568/server"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}
