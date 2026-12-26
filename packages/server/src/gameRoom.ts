@@ -108,11 +108,18 @@ export class GameRoom {
   private botTimer: ReturnType<typeof setTimeout> | null = null;
   private onBroadcast: BroadcastFn;
   private botCounter = 0;
+  private botDelayMs: number;
 
-  constructor(roomId: string, onBroadcast: BroadcastFn, initialConfig?: Partial<RoomConfig>) {
+  constructor(
+    roomId: string,
+    onBroadcast: BroadcastFn,
+    initialConfig?: Partial<RoomConfig>,
+    options?: { botDelayMs?: number }
+  ) {
     this.roomId = roomId;
     this.config = { ...DEFAULT_ROOM_CONFIG, ...initialConfig };
     this.onBroadcast = onBroadcast;
+    this.botDelayMs = options?.botDelayMs ?? 550;
   }
 
   destroy(): void {
@@ -479,6 +486,7 @@ export class GameRoom {
     }
 
     this.broadcast();
+    this.scheduleBotOrAutoAction();
   }
 
   private autoCompleteTributeGive(): void {
@@ -574,6 +582,7 @@ export class GameRoom {
     }
 
     this.broadcast();
+    this.scheduleBotOrAutoAction();
   }
 
   private autoCompleteTributeReturn(): void {
@@ -730,6 +739,7 @@ export class GameRoom {
     }
 
     this.broadcast();
+    this.scheduleBotOrAutoAction();
   }
 
   private resolveNegotiateFallback(): void {
@@ -1139,7 +1149,12 @@ export class GameRoom {
     this.botTimer = setTimeout(() => {
       this.botTimer = null;
       this.runBotStep();
-    }, 550);
+    }, this.botDelayMs);
+  }
+
+  /** Exposed for deterministic fast simulation in tests */
+  stepBotNow(): void {
+    this.runBotStep();
   }
 
   private runBotStep(): void {
