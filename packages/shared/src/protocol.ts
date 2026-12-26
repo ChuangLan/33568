@@ -1,0 +1,31 @@
+import { NegotiateStance, RoomConfig, RoomSnapshot } from './types';
+
+export type ClientMessage =
+  | { type: 'PING' }
+  | { type: 'CREATE_ROOM'; playerName: string; config?: Partial<RoomConfig> }
+  | { type: 'JOIN_ROOM'; roomId: string; playerName: string }
+  | { type: 'RECONNECT'; roomId: string; playerToken: string }
+  | { type: 'UPDATE_CONFIG'; config: Partial<RoomConfig> }
+  | { type: 'TOGGLE_READY' }
+  | { type: 'ADD_BOT' }
+  | { type: 'REMOVE_BOT'; botId: string }
+  | { type: 'START_GAME' }
+  | { type: 'NEXT_ROUND' }
+  | { type: 'PLAY_CARDS'; cardIds: string[] }
+  | { type: 'PASS' }
+  | { type: 'INTERCEPT'; playSeq: number; cardIds: string[] }
+  | { type: 'EXTEND_INTERCEPT'; playSeq: number }
+  | { type: 'TOGGLE_AUTOPLAY' }
+  | { type: 'TRIBUTE_GIVE'; cardId: string }
+  | { type: 'TRIBUTE_PICK'; cardId: string }
+  | { type: 'TRIBUTE_RETURN'; cardId: string }
+  | { type: 'TRIBUTE_RETURN_PICK'; cardId: string }
+  | { type: 'NEGOTIATE_STANCE'; stance: NegotiateStance }
+  | { type: 'NEGOTIATE_RECOMMEND'; targetPlayerId: string }
+  | { type: 'NEGOTIATE_CHAT'; text: string };
+
+export type ServerMessage =
+  | { type: 'PONG' }
+  | { type: 'WELCOME'; roomId: string; playerId: string; playerToken: string }
+  | { type: 'SNAPSHOT'; snapshot: RoomSnapshot }
+  | { type: 'ERROR'; code: string; message: string };
