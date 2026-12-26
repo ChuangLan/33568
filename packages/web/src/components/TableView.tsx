@@ -1,8 +1,10 @@
 import {
   ClientMessage,
+  ComboType,
   findHints,
   findPlayableIntercepts,
   formatRank,
+  PublicPlayer,
   RoomSnapshot,
 } from '@poker33568/shared';
 import { useEffect, useMemo, useState } from 'react';
@@ -15,10 +17,160 @@ interface TableViewProps {
   send: (msg: ClientMessage) => void;
 }
 
+type SeatAnchor =
+  | 'bottom'
+  | 'top'
+  | 'left'
+  | 'right'
+  | 'top-left'
+  | 'top-right'
+  | 'left-top'
+  | 'left-bottom'
+  | 'right-top'
+  | 'right-bottom';
+
+function getOpponentAnchors(totalPlayers: number): SeatAnchor[] {
+  switch (totalPlayers) {
+    case 2:
+      return ['top'];
+    case 3:
+      return ['right', 'left'];
+    case 4:
+      return ['right', 'top', 'left'];
+    case 5:
+      return ['right', 'top-right', 'top-left', 'left'];
+    case 6:
+      return ['right-bottom', 'right-top', 'top', 'left-top', 'left-bottom'];
+    default:
+      return ['right-bottom', 'right-top', 'top-right', 'top', 'top-left', 'left-top', 'left-bottom'];
+  }
+}
+
+const ANCHOR_POS_CLASS: Record<Exclude<SeatAnchor, 'bottom'>, string> = {
+  top: 'top-11 left-1/2 -translate-x-1/2',
+  left: 'left-2.5 top-[44%] -translate-y-1/2',
+  right: 'right-2.5 top-[44%] -translate-y-1/2',
+  'top-left': 'top-11 left-[24%] -translate-x-1/2',
+  'top-right': 'top-11 right-[24%] translate-x-1/2',
+  'left-top': 'left-2.5 top-[28%] -translate-y-1/2',
+  'left-bottom': 'left-2.5 top-[58%] -translate-y-1/2',
+  'right-top': 'right-2.5 top-[28%] -translate-y-1/2',
+  'right-bottom': 'right-2.5 top-[58%] -translate-y-1/2',
+};
+
+const FLY_FROM_OFFSET: Record<SeatAnchor, { x: string; y: string }> = {
+  bottom: { x: '0px', y: '140px' },
+  top: { x: '0px', y: '-130px' },
+  left: { x: '-220px', y: '0px' },
+  right: { x: '220px', y: '0px' },
+  'top-left': { x: '-160px', y: '-110px' },
+  'top-right': { x: '160px', y: '-110px' },
+  'left-top': { x: '-220px', y: '-70px' },
+  'left-bottom': { x: '-220px', y: '50px' },
+  'right-top': { x: '220px', y: '-70px' },
+  'right-bottom': { x: '220px', y: '50px' },
+};
+
+function comboBadgeLabel(type: ComboType, interceptKind?: 'CHA' | 'DIAN'): string | null {
+  if (interceptKind === 'CHA') return '⚡ 岔！';
+  if (interceptKind === 'DIAN') return '⚡ 点！';
+  if (type === 'THREE_THREE_FIVE_SIX_EIGHT') return '👑 三三五六八';
+  if (type === 'FOUR_ONE_FOUR') return '🔥 四幺四';
+  if (type === 'JOKER_BOMB') return '💣 王炸';
+  if (type === 'BOMB') return '💣 炸弹';
+  if (type === 'DOUBLE_STRAIGHT') return '双顺';
+  if (type === 'STRAIGHT') return '单顺';
+  return null;
+}
+
+function OpponentSeat({
+  player,
+  anchor,
+  isTurn,
+  isLastActor,
+  isTeamMode,
+  remainSec,
+}: {
+  player: PublicPlayer;
+  anchor: Exclude<SeatAnchor, 'bottom'>;
+  isTurn: boolean;
+  isLastActor: boolean;
+  isTeamMode: boolean;
+  remainSec: number | null;
+}) {
+  return (
+    <div className={`absolute z-10 ${ANCHOR_POS_CLASS[anchor]}`}>
+      <div
+        className={[
+          'flex items-center gap-2 rounded-2xl px-2.5 py-1.5 border backdrop-blur-md shadow-lg transition-all min-w-[110px] sm:min-w-[128px]',
+          isTurn
+            ? 'bg-amber-500/25 border-amber-400 ring-2 ring-amber-400/60 scale-[1.03]'
+            : isLastActor
+              ? 'bg-emerald-900/85 border-emerald-400/80'
+              : 'bg-emerald-950/80 border-emerald-800/80',
+        ].join(' ')}
+      >
+        {/* Avatar circle with seat number & card count */}
+        <div className="relative shrink-0">
+          <div
+            className={[
+              'w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center font-black text-xs sm:text-sm border-2',
+              isTeamMode
+                ? player.team === 0
+                  ? 'bg-sky-900 border-sky-400 text-sky-100'
+                  : 'bg-rose-900 border-rose-400 text-rose-100'
+                : 'bg-emerald-800 border-emerald-400 text-emerald-100',
+            ].join(' ')}
+          >
+            {player.seat + 1}号
+          </div>
+          {/* Remaining cards badge */}
+          <span className="absolute -bottom-1 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-amber-400 text-emerald-950 font-black text-[11px] flex items-center justify-center shadow">
+            {player.handCount}
+          </span>
+        </div>
+
+        {/* Name, team & live action */}
+        <div className="min-w-0 flex-1">
+          <div className="text-xs font-bold text-white truncate max-w-[78px]">{player.name}</div>
+          <div className="flex items-center gap-1 mt-0.5 text-[10px]">
+            <span className={player.team === 0 ? 'text-sky-300' : 'text-rose-300'}>
+              {isTeamMode ? (player.team === 0 ? '奇数队' : '偶数队') : `${player.soloScore}分`}
+            </span>
+            {isTurn && remainSec !== null && (
+              <span className="text-amber-300 font-extrabold">{remainSec}s</span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Action speech bubble */}
+      {(player.finishedOrder || player.lastAction) && (
+        <div className="mt-1 flex justify-center">
+          <span
+            className={[
+              'px-2 py-0.5 rounded-full text-[11px] font-extrabold shadow',
+              player.finishedOrder
+                ? 'bg-amber-400 text-emerald-950'
+                : player.lastAction?.includes('岔') || player.lastAction?.includes('点')
+                  ? 'bg-rose-500 text-white'
+                  : 'bg-black/60 text-emerald-100 border border-emerald-700/70',
+            ].join(' ')}
+          >
+            {player.finishedOrder ? `🏁 第${player.finishedOrder}名` : player.lastAction}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function TableView({ snapshot, send }: TableViewProps) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [hintIndex, setHintIndex] = useState(0);
   const [now, setNow] = useState(Date.now());
+  const [isPortraitMobile, setIsPortraitMobile] = useState(false);
+  const [dismissRotateHint, setDismissRotateHint] = useState(false);
 
   const {
     players,
@@ -38,6 +190,16 @@ export function TableView({ snapshot, send }: TableViewProps) {
 
   const me = players.find((p) => p.id === myPlayerId);
   const huiRank = teamProgress?.currentHuiRank ?? null;
+
+  // Detect portrait mobile for gentle landscape recommendation
+  useEffect(() => {
+    const check = () => {
+      setIsPortraitMobile(window.innerWidth < 640 && window.innerHeight > window.innerWidth);
+    };
+    check();
+    window.addEventListener('resize', check);
+    return () => window.removeEventListener('resize', check);
+  }, []);
 
   // Reset selection when my hand shrinks
   useEffect(() => {
@@ -80,16 +242,32 @@ export function TableView({ snapshot, send }: TableViewProps) {
     (me?.extendRemaining ?? 0) > 0 &&
     lastPlay !== null;
 
-  // Arrange opponents clockwise starting after my seat
-  const opponents = useMemo(() => {
+  // Map every playerId to their seat anchor around the landscape table
+  const { opponentEntries, anchorByPlayerId } = useMemo(() => {
     const myIdx = players.findIndex((p) => p.id === myPlayerId);
-    if (myIdx === -1) return players;
-    const ordered = [];
+    const map = new Map<string, SeatAnchor>();
+    const entries: { player: PublicPlayer; anchor: Exclude<SeatAnchor, 'bottom'> }[] = [];
+
+    if (myIdx === -1) return { opponentEntries: entries, anchorByPlayerId: map };
+    map.set(myPlayerId, 'bottom');
+
+    const anchors = getOpponentAnchors(players.length);
     for (let i = 1; i < players.length; i++) {
-      ordered.push(players[(myIdx + i) % players.length]);
+      const p = players[(myIdx + i) % players.length];
+      const anchor = anchors[i - 1] ?? 'top';
+      map.set(p.id, anchor);
+      if (anchor !== 'bottom') {
+        entries.push({ player: p, anchor });
+      }
     }
-    return ordered;
+    return { opponentEntries: entries, anchorByPlayerId: map };
   }, [players, myPlayerId]);
+
+  const lastPlayOrigin = useMemo(() => {
+    if (!lastPlay) return FLY_FROM_OFFSET.bottom;
+    const anchor = anchorByPlayerId.get(lastPlay.playerId) ?? 'top';
+    return FLY_FROM_OFFSET[anchor];
+  }, [lastPlay, anchorByPlayerId]);
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -111,209 +289,267 @@ export function TableView({ snapshot, send }: TableViewProps) {
 
   const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? '玩家';
 
+  // Dynamic negative margin so all cards stay in one clean Happy Landlord row
+  const handOverlapMargin =
+    myHand.length <= 8
+      ? -18
+      : myHand.length <= 12
+        ? -28
+        : myHand.length <= 16
+          ? -36
+          : myHand.length <= 22
+            ? -44
+            : -50;
+
+  const badge = lastPlay ? comboBadgeLabel(lastPlay.combo.type, lastPlay.interceptKind) : null;
+  const isSpecialCombo =
+    lastPlay !== null &&
+    (lastPlay.combo.tier <= 3 || Boolean(lastPlay.interceptKind));
+
   return (
-    <div className="h-full w-full felt-bg flex flex-col justify-between overflow-hidden relative">
-      {/* Top status bar */}
-      <div className="px-3 pt-2 pb-1.5 flex items-center justify-between bg-black/30 border-b border-emerald-800/60 text-xs">
+    <div className="h-[100dvh] w-screen felt-bg table-oval relative overflow-hidden flex flex-col justify-between">
+      {/* Compact top HUD bar */}
+      <div className="z-20 px-3 py-1.5 flex items-center justify-between bg-black/35 border-b border-emerald-800/60 text-xs shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <span className="font-bold text-amber-300 shrink-0">房 {snapshot.roomId}</span>
           {config.mode === 'TEAM' && teamProgress ? (
             <div className="flex items-center gap-1.5 truncate">
-              <span className="px-2 py-0.5 rounded-full bg-amber-400 text-emerald-950 font-extrabold text-[11px]">
+              <span className="px-2.5 py-0.5 rounded-full bg-amber-400 text-emerald-950 font-black text-[11px] shadow">
                 {teamProgress.gouHuiLaiTeam !== null ? '🔥勾回来 ' : ''}
-                会儿 {formatRank(teamProgress.currentHuiRank)}
+                打会儿 {formatRank(teamProgress.currentHuiRank)}
               </span>
-              <span className="text-[11px] text-sky-300">奇:{formatRank(teamProgress.levels[0])}</span>
-              <span className="text-[11px] text-rose-300">偶:{formatRank(teamProgress.levels[1])}</span>
+              <span className="px-1.5 py-0.5 rounded bg-sky-950/80 border border-sky-700/60 text-sky-200 text-[11px] font-bold">
+                奇 {formatRank(teamProgress.levels[0])}
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-rose-950/80 border border-rose-700/60 text-rose-200 text-[11px] font-bold">
+                偶 {formatRank(teamProgress.levels[1])}
+              </span>
             </div>
           ) : (
-            <span className="text-emerald-200">第 {snapshot.roundNumber} 场 · 单人</span>
+            <span className="text-emerald-200 font-semibold">第 {snapshot.roundNumber} 场 · 单人</span>
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => send({ type: 'TOGGLE_AUTOPLAY' })}
-          className={[
-            'px-2.5 py-1 rounded-lg text-[11px] font-semibold border shrink-0',
-            me?.autoPlay
-              ? 'bg-amber-400 text-emerald-950 border-amber-300'
-              : 'bg-emerald-900/70 text-emerald-200 border-emerald-700',
-          ].join(' ')}
-        >
-          {me?.autoPlay ? '取消托管' : '托管'}
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {snapshot.announcements.length > 0 && (
+            <span className="hidden sm:inline-block text-[11px] text-emerald-200/80 max-w-[260px] truncate">
+              {snapshot.announcements[snapshot.announcements.length - 1]}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => send({ type: 'TOGGLE_AUTOPLAY' })}
+            className={[
+              'px-2.5 py-1 rounded-lg text-[11px] font-bold border',
+              me?.autoPlay
+                ? 'bg-amber-400 text-emerald-950 border-amber-300'
+                : 'bg-emerald-900/80 text-emerald-100 border-emerald-700',
+            ].join(' ')}
+          >
+            {me?.autoPlay ? '取消托管' : '托管'}
+          </button>
+        </div>
       </div>
 
-      {/* Opponents grid (compact for portrait mobile) */}
-      <div className="px-2.5 pt-2 grid grid-cols-3 gap-1.5">
-        {opponents.map((p) => {
-          const isTurn = currentTurnPlayerId === p.id && playSubPhase === 'TURN_NORMAL';
-          return (
-            <div
-              key={p.id}
-              className={[
-                'rounded-xl px-2 py-1.5 border text-xs transition',
-                isTurn
-                  ? 'bg-amber-400/20 border-amber-400 shadow-lg'
-                  : 'bg-emerald-950/65 border-emerald-800/80',
-              ].join(' ')}
-            >
-              <div className="flex items-center justify-between gap-1">
-                <span className="font-bold truncate text-[11px]">
-                  {p.seat + 1}号 {p.name}
-                </span>
-                <span className="px-1.5 py-0.5 rounded bg-black/40 text-amber-300 font-extrabold text-[11px] shrink-0">
-                  {p.handCount}
-                </span>
-              </div>
-              <div className="flex items-center justify-between mt-0.5 text-[10px]">
-                <span className={p.team === 0 ? 'text-sky-300' : 'text-rose-300'}>
-                  {config.mode === 'TEAM' ? (p.team === 0 ? '奇数队' : '偶数队') : `${p.soloScore}分`}
-                </span>
-                <span className="text-emerald-300 font-semibold">
-                  {p.finishedOrder ? `第${p.finishedOrder}名` : p.lastAction || (p.autoPlay ? '托管' : '')}
-                </span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      {/* Gentle landscape hint on narrow portrait phones */}
+      {isPortraitMobile && !dismissRotateHint && (
+        <div className="z-20 bg-amber-400/95 text-emerald-950 px-3 py-1 text-xs font-bold flex items-center justify-between">
+          <span>📱 建议将手机横屏，体验经典欢乐斗地主大牌视野</span>
+          <button
+            type="button"
+            onClick={() => setDismissRotateHint(true)}
+            className="ml-2 px-1.5 py-0.5 rounded bg-emerald-950/15 text-[11px]"
+          >
+            知道了
+          </button>
+        </div>
+      )}
 
-      {/* Center play area */}
-      <div className="flex-1 flex flex-col items-center justify-center px-3 py-2 space-y-2 min-h-0">
-        {/* Live status / countdown banner */}
-        <div className="flex items-center gap-2 text-xs">
+      {/* Opponent seats positioned around the oval table */}
+      {opponentEntries.map(({ player, anchor }) => (
+        <OpponentSeat
+          key={player.id}
+          player={player}
+          anchor={anchor}
+          isTurn={currentTurnPlayerId === player.id && playSubPhase === 'TURN_NORMAL'}
+          isLastActor={lastPlay?.playerId === player.id}
+          isTeamMode={config.mode === 'TEAM'}
+          remainSec={remainSec}
+        />
+      ))}
+
+      {/* Center table play zone (with seat-origin flying animation) */}
+      <div className="flex-1 flex flex-col items-center justify-center px-24 sm:px-36 pb-2 min-h-0 relative pointer-events-none">
+        {/* Turn / Intercept status pill */}
+        <div className="mb-2 flex items-center gap-2">
           {playSubPhase === 'INTERCEPT_WINDOW' && (
-            <span className="px-3 py-1 rounded-full bg-amber-400/25 border border-amber-400 text-amber-200 font-bold animate-pulse">
+            <span className="px-3 py-1 rounded-full bg-amber-400/25 border border-amber-400 text-amber-200 text-xs font-extrabold animate-pulse">
               ⚡ 抢点/岔窗口 {remainSec !== null ? `${remainSec}s` : ''}
             </span>
           )}
           {playSubPhase === 'INTERCEPT_CHAIN' && (
-            <span className="px-3 py-1 rounded-full bg-rose-500/30 border border-rose-400 text-rose-100 font-bold animate-pulse">
+            <span className="px-3 py-1 rounded-full bg-rose-500/35 border border-rose-400 text-rose-100 text-xs font-extrabold animate-pulse">
               🔥 点/岔连击中！{remainSec !== null ? `${remainSec}s` : ''}
             </span>
           )}
           {playSubPhase === 'TURN_NORMAL' && currentTurnPlayerId && (
-            <span className="px-3 py-1 rounded-full bg-black/35 border border-emerald-700 text-emerald-100 font-semibold">
+            <span className="px-3 py-0.5 rounded-full bg-black/45 border border-emerald-700/80 text-emerald-100 text-xs font-semibold">
               {currentTurnPlayerId === myPlayerId
                 ? '轮到你出牌'
-                : `等待 ${nameOf(currentTurnPlayerId)} 出牌`}
+                : `${nameOf(currentTurnPlayerId)} 思考中`}
               {remainSec !== null ? ` · ${remainSec}s` : ''}
+            </span>
+          )}
+          {extendNotice && (
+            <span className="px-2.5 py-0.5 rounded-full bg-amber-950/90 border border-amber-400 text-amber-300 text-xs font-bold">
+              ⏱ 有人正在思考点/岔…
             </span>
           )}
         </div>
 
-        {extendNotice && (
-          <div className="text-xs text-amber-300 font-bold bg-amber-950/80 border border-amber-500/50 px-3 py-1 rounded-full">
-            ⏱ 有人正在思考是否点/岔…
-          </div>
-        )}
-
-        {/* Last played cards */}
+        {/* Animated played cards flying from the actor's seat */}
         {lastPlay ? (
-          <div className="flex flex-col items-center space-y-1.5">
-            <div className="text-[11px] text-emerald-200">
-              {nameOf(lastPlay.playerId)}
-              {lastPlay.interceptKind ? ` · ${lastPlay.interceptKind === 'CHA' ? '岔！' : '点！'}` : ' 打出'}
+          <div
+            key={lastPlay.playSeq}
+            style={
+              {
+                '--from-x': lastPlayOrigin.x,
+                '--from-y': lastPlayOrigin.y,
+              } as React.CSSProperties
+            }
+            className={[
+              'animate-card-fly flex flex-col items-center space-y-1.5 rounded-2xl px-3 py-1.5',
+              isSpecialCombo ? 'animate-bomb-pulse' : '',
+            ].join(' ')}
+          >
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="px-2 py-0.5 rounded-full bg-black/50 text-emerald-100 font-bold">
+                {nameOf(lastPlay.playerId)}
+              </span>
+              {badge && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-400 text-emerald-950 font-black shadow">
+                  {badge}
+                </span>
+              )}
             </div>
-            <div className="flex flex-wrap justify-center -space-x-3">
+            <div className="flex items-center justify-center -space-x-5 sm:-space-x-6">
               {lastPlay.combo.cards.map((c) => (
-                <CardView key={c.id} card={c} huiRank={huiRank} compact />
+                <CardView key={c.id} card={c} huiRank={huiRank} size="table" />
               ))}
             </div>
           </div>
         ) : (
-          <div className="text-xs text-emerald-300/70">自由领出阶段</div>
-        )}
-
-        {/* Latest announcement */}
-        {snapshot.announcements.length > 0 && (
-          <div className="text-[11px] text-emerald-300/80 text-center line-clamp-1 max-w-xs">
-            {snapshot.announcements[snapshot.announcements.length - 1]}
+          <div className="text-xs text-emerald-200/70 bg-black/25 px-3 py-1 rounded-full">
+            自由领出阶段
           </div>
         )}
       </div>
 
-      {/* Intercept (点/岔) floating bar right above thumb zone */}
-      {myIntercepts.length > 0 && lastPlay && (
-        <div className="px-3 pb-2 flex items-center justify-center gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              send({
-                type: 'INTERCEPT',
-                playSeq: lastPlay.playSeq,
-                cardIds: myIntercepts[0].map((c) => c.id),
-              })
-            }
-            className="px-5 py-2 rounded-full bg-rose-500 hover:bg-rose-400 active:scale-95 text-white font-extrabold text-sm shadow-lg shadow-rose-900/50"
-          >
-            ⚡ {lastPlay.combo.type === 'SINGLE' ? '岔！' : '点！'}
-          </button>
-          {canExtend && (
-            <button
-              type="button"
-              onClick={() => send({ type: 'EXTEND_INTERCEPT', playSeq: lastPlay.playSeq })}
-              className="px-4 py-2 rounded-full bg-amber-400/90 hover:bg-amber-300 active:scale-95 text-emerald-950 font-bold text-xs shadow-lg"
-            >
-              ⏱ 延长{config.extendSec}s ({me?.extendRemaining})
-            </button>
+      {/* Bottom player area (Happy Landlord style: action buttons floating right above large single-row hand) */}
+      <div className="z-20 flex flex-col items-center pb-2 sm:pb-3 pt-1 bg-gradient-to-t from-black/55 via-black/25 to-transparent shrink-0">
+        {/* Action controls row (including intercept/extend when available) */}
+        <div className="flex items-center justify-center gap-2 sm:gap-3 mb-2 sm:mb-3 px-3">
+          {myIntercepts.length > 0 && lastPlay && (
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  send({
+                    type: 'INTERCEPT',
+                    playSeq: lastPlay.playSeq,
+                    cardIds: myIntercepts[0].map((c) => c.id),
+                  })
+                }
+                className="px-5 py-2 rounded-full bg-rose-500 hover:bg-rose-400 active:scale-95 text-white font-black text-sm shadow-lg shadow-rose-950/60 border border-rose-300"
+              >
+                ⚡ {lastPlay.combo.type === 'SINGLE' ? '岔！' : '点！'}
+              </button>
+              {canExtend && (
+                <button
+                  type="button"
+                  onClick={() => send({ type: 'EXTEND_INTERCEPT', playSeq: lastPlay.playSeq })}
+                  className="px-3.5 py-2 rounded-full bg-amber-400 hover:bg-amber-300 active:scale-95 text-emerald-950 font-extrabold text-xs shadow-lg"
+                >
+                  ⏱ 延长{config.extendSec}s ({me?.extendRemaining})
+                </button>
+              )}
+            </>
+          )}
+
+          {isMyNormalTurn && (
+            <>
+              <button
+                type="button"
+                disabled={!canPass}
+                onClick={() => {
+                  setSelectedIds([]);
+                  send({ type: 'PASS' });
+                }}
+                className="px-5 sm:px-7 py-2 rounded-full bg-slate-800/90 hover:bg-slate-700 border border-slate-500 disabled:opacity-35 text-white font-extrabold text-sm shadow-lg active:scale-95"
+              >
+                不出
+              </button>
+              <button
+                type="button"
+                onClick={handleHint}
+                className="px-5 sm:px-7 py-2 rounded-full bg-sky-500 hover:bg-sky-400 text-white font-extrabold text-sm shadow-lg active:scale-95 border border-sky-300"
+              >
+                提示
+              </button>
+              <button
+                type="button"
+                disabled={selectedIds.length === 0}
+                onClick={handlePlay}
+                className="px-6 sm:px-8 py-2 rounded-full bg-amber-400 hover:bg-amber-300 disabled:opacity-35 text-emerald-950 font-black text-sm shadow-lg active:scale-95 border border-amber-200"
+              >
+                出牌 {selectedIds.length > 0 ? `(${selectedIds.length})` : ''}
+              </button>
+            </>
           )}
         </div>
-      )}
 
-      {/* Bottom thumb action buttons */}
-      <div className="px-3 pb-2 flex items-center justify-center gap-2.5">
-        <button
-          type="button"
-          disabled={!canPass}
-          onClick={() => {
-            setSelectedIds([]);
-            send({ type: 'PASS' });
-          }}
-          className="flex-1 max-w-[100px] py-2.5 rounded-xl bg-emerald-900/90 border border-emerald-700 disabled:opacity-35 text-emerald-100 font-bold text-sm active:scale-95"
-        >
-          不出
-        </button>
-        <button
-          type="button"
-          disabled={!isMyNormalTurn}
-          onClick={handleHint}
-          className="flex-1 max-w-[100px] py-2.5 rounded-xl bg-sky-600/90 disabled:opacity-35 text-white font-bold text-sm active:scale-95"
-        >
-          提示
-        </button>
-        <button
-          type="button"
-          disabled={!isMyNormalTurn || selectedIds.length === 0}
-          onClick={handlePlay}
-          className="flex-1 max-w-[130px] py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-35 text-emerald-950 font-extrabold text-sm shadow-lg active:scale-95"
-        >
-          出牌 ({selectedIds.length})
-        </button>
-      </div>
+        {/* My player badge + single-row overlapping large hand */}
+        <div className="w-full flex items-end justify-center px-3 gap-3">
+          {/* My avatar badge on bottom-left (classic Happy Landlord position) */}
+          {me && (
+            <div className="hidden sm:flex items-center gap-2 bg-emerald-950/85 border border-emerald-700/80 rounded-2xl px-3 py-2 shrink-0 mb-2 shadow-lg">
+              <div
+                className={[
+                  'w-10 h-10 rounded-full flex items-center justify-center font-black text-sm border-2',
+                  config.mode === 'TEAM'
+                    ? me.team === 0
+                      ? 'bg-sky-900 border-sky-400 text-sky-100'
+                      : 'bg-rose-900 border-rose-400 text-rose-100'
+                    : 'bg-amber-900 border-amber-400 text-amber-100',
+                ].join(' ')}
+              >
+                {me.seat + 1}号
+              </div>
+              <div className="text-xs">
+                <div className="font-bold text-white max-w-[84px] truncate">{me.name}</div>
+                <div className="text-[11px] text-amber-300 font-bold">
+                  {config.mode === 'TEAM' ? (me.team === 0 ? '奇数队' : '偶数队') : `${me.soloScore}分`} · {myHand.length}张
+                </div>
+              </div>
+            </div>
+          )}
 
-      {/* My hand area (portrait-friendly wrapping rows) */}
-      <div className="bg-black/35 border-t border-emerald-800/70 px-2 pt-4 pb-5">
-        <div className="flex items-center justify-between text-[11px] text-emerald-300 px-1 mb-2">
-          <span>
-            {me ? `${me.seat + 1}号 ${me.name}` : ''} ·{' '}
-            {config.mode === 'TEAM' ? (me?.team === 0 ? '奇数队' : '偶数队') : `${me?.soloScore ?? 0}分`}
-          </span>
-          <span>手牌 {myHand.length} 张</span>
-        </div>
-
-        <div className="flex flex-wrap justify-center gap-y-2 -space-x-4 px-2">
-          {myHand.map((card) => (
-            <CardView
-              key={card.id}
-              card={card}
-              huiRank={huiRank}
-              selected={selectedIds.includes(card.id)}
-              onClick={() => toggleSelect(card.id)}
-            />
-          ))}
+          {/* Large overlapping single-row hand */}
+          <div className="flex-1 flex justify-center overflow-x-auto pt-6 pb-1 px-2">
+            <div className="flex items-end">
+              {myHand.map((card, idx) => (
+                <CardView
+                  key={card.id}
+                  card={card}
+                  huiRank={huiRank}
+                  size="hand"
+                  selected={selectedIds.includes(card.id)}
+                  onClick={() => toggleSelect(card.id)}
+                  style={idx === 0 ? undefined : { marginLeft: `${handOverlapMargin}px` }}
+                />
+              ))}
+            </div>
+          </div>
         </div>
       </div>
 
@@ -324,7 +560,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
       {/* Round / Match end modal */}
       {(phase === 'ROUND_END' || phase === 'MATCH_END') && lastRoundSummary && (
         <div className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-emerald-950 border border-amber-400 rounded-2xl p-5 space-y-4 shadow-2xl text-center">
+          <div className="w-full max-w-md bg-emerald-950 border border-amber-400 rounded-2xl p-5 space-y-4 shadow-2xl text-center">
             <div className="text-lg font-extrabold text-amber-300">
               {phase === 'MATCH_END' ? '🎉 整局结束' : `第 ${lastRoundSummary.roundNumber} 场结算`}
             </div>
