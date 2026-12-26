@@ -39,7 +39,7 @@ describe('4-Bot Full Match Simulation', () => {
     const MAX_ROUNDS = 120;
     const MAX_STEPS_PER_ROUND = 400;
 
-    while (room.phase !== 'MATCH_END' && roundsPlayed < MAX_ROUNDS) {
+    while ((room.phase as string) !== 'MATCH_END' && roundsPlayed < MAX_ROUNDS) {
       let roundSteps = 0;
       let sawTribute = false;
       let sawNegotiate = false;
@@ -51,7 +51,7 @@ describe('4-Bot Full Match Simulation', () => {
       expect(room.teamProgress!.currentHuiRank).not.toBe(4);
       expect(room.teamProgress!.currentHuiRank).not.toBe(12);
 
-      while (room.phase !== 'ROUND_END' && room.phase !== 'MATCH_END') {
+      while ((room.phase as string) !== 'ROUND_END' && (room.phase as string) !== 'MATCH_END') {
         if (room.phase === 'TRIBUTE_GIVE') sawTribute = true;
         if (room.phase === 'NEGOTIATE_LEAD') sawNegotiate = true;
 
@@ -140,9 +140,9 @@ describe('4-Bot Full Match Simulation', () => {
     room.startGame(b1.id);
 
     let rounds = 0;
-    while (room.phase !== 'MATCH_END' && rounds < 40) {
+    while ((room.phase as string) !== 'MATCH_END' && rounds < 40) {
       let steps = 0;
-      while (room.phase !== 'ROUND_END' && room.phase !== 'MATCH_END') {
+      while ((room.phase as string) !== 'ROUND_END' && (room.phase as string) !== 'MATCH_END') {
         room.stepBotNow();
         steps += 1;
         expect(steps).toBeLessThan(400);
