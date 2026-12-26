@@ -52,16 +52,21 @@ export function checkAntiTribute(hand: Card[], deckMode: DeckMode): Card[] | nul
 
 /**
  * Returns valid 点/岔 card combinations from `hand` against `targetCombo`.
+ * Ordinary pairs (inInterceptChain = false) CANNOT be 点.
  */
-export function findPlayableIntercepts(hand: Card[], targetCombo: Combo): Card[][] {
-  if (!isInterceptableCombo(targetCombo)) return [];
+export function findPlayableIntercepts(
+  hand: Card[],
+  targetCombo: Combo,
+  inInterceptChain = false
+): Card[][] {
+  if (!isInterceptableCombo(targetCombo, inInterceptChain)) return [];
   const targetRank = targetCombo.cards[0].rank;
   const matching = hand.filter((c) => c.rank === targetRank);
 
   if (targetCombo.type === 'SINGLE' && matching.length >= 2) {
     return [matching.slice(0, 2)];
   }
-  if (targetCombo.type === 'PAIR' && matching.length >= 1) {
+  if (inInterceptChain && targetCombo.type === 'PAIR' && matching.length >= 1) {
     return [[matching[0]]];
   }
   return [];

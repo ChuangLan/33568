@@ -10,6 +10,7 @@ export type ClientMessage =
   | { type: 'ADD_BOT' }
   | { type: 'REMOVE_BOT'; botId: string }
   | { type: 'START_GAME' }
+  | { type: 'END_GAME' }
   | { type: 'NEXT_ROUND' }
   | { type: 'PLAY_CARDS'; cardIds: string[] }
   | { type: 'PASS' }

@@ -249,13 +249,14 @@ export function canBeat(candidate: Combo, target: Combo): boolean {
 
 /**
  * Whether a played combo opens an intercept ("点/岔") window.
- * Only non-joker SINGLE or non-joker PAIR can be intercepted.
+ * - Normal play (inInterceptChain = false): ONLY non-joker SINGLE can be intercepted (岔). Ordinary PAIR cannot be 点!
+ * - Inside active intercept chain (inInterceptChain = true): non-joker SINGLE (after 点 -> 岔) and non-joker PAIR (after 岔 -> 点).
  */
-export function isInterceptableCombo(combo: Combo): boolean {
+export function isInterceptableCombo(combo: Combo, inInterceptChain = false): boolean {
   if (combo.type === 'SINGLE') {
     return !isJoker(combo.cards[0].rank);
   }
-  if (combo.type === 'PAIR') {
+  if (inInterceptChain && combo.type === 'PAIR') {
     return !isJoker(combo.cards[0].rank);
   }
   return false;
@@ -263,9 +264,14 @@ export function isInterceptableCombo(combo: Combo): boolean {
 
 /**
  * Checks whether `cards` is a valid 点 (DIAN) or 岔 (CHA) against `targetCombo`.
+ * Ordinary pairs (inInterceptChain = false) CANNOT be 点.
  */
-export function checkIntercept(cards: Card[], targetCombo: Combo): InterceptKind | null {
-  if (!isInterceptableCombo(targetCombo)) return null;
+export function checkIntercept(
+  cards: Card[],
+  targetCombo: Combo,
+  inInterceptChain = false
+): InterceptKind | null {
+  if (!isInterceptableCombo(targetCombo, inInterceptChain)) return null;
   const targetRank = targetCombo.cards[0].rank;
 
   if (targetCombo.type === 'SINGLE') {
@@ -275,7 +281,7 @@ export function checkIntercept(cards: Card[], targetCombo: Combo): InterceptKind
     return null;
   }
 
-  if (targetCombo.type === 'PAIR') {
+  if (inInterceptChain && targetCombo.type === 'PAIR') {
     if (cards.length === 1 && cards[0].rank === targetRank) {
       return 'DIAN';
     }
@@ -283,6 +289,84 @@ export function checkIntercept(cards: Card[], targetCombo: Combo): InterceptKind
   }
 
   return null;
+}
+
+export interface SpecialHandGroup {
+  kind: '33568' | '414';
+  label: string;
+  colorGrade: number;
+  cards: Card[];
+}
+
+function pickBestCombination(pools: Card[][]): { cards: Card[]; grade: number } | null {
+  if (pools.some((p) => p.length === 0)) return null;
+  let best: { cards: Card[]; grade: number } | null = null;
+
+  const backtrack = (idx: number, chosen: Card[], usedIds: Set<string>) => {
+    if (idx === pools.length) {
+      const grade = computeColorGrade(chosen);
+      if (!best || grade > best.grade) {
+        best = { cards: [...chosen], grade };
+      }
+      return;
+    }
+    for (const c of pools[idx]) {
+      if (usedIds.has(c.id)) continue;
+      // If current pool is same rank as previous pool, avoid duplicate permutations
+      if (idx > 0 && pools[idx] === pools[idx - 1] && chosen[idx - 1].id > c.id) continue;
+      usedIds.add(c.id);
+      chosen.push(c);
+      backtrack(idx + 1, chosen, usedIds);
+      chosen.pop();
+      usedIds.delete(c.id);
+      // Fast exit if we already hit top flush (7 = 红桃同花)
+      if (best?.grade === 7) return;
+    }
+  };
+
+  backtrack(0, [], new Set());
+  return best;
+}
+
+/**
+ * Auto-groups hand prioritizing highest-grade 33568 and 414 combos first,
+ * followed by remaining cards sorted normally.
+ */
+export function groupHandWithSpecials(
+  hand: Card[],
+  huiRank: Rank | null,
+  enable33568 = true
+): { groups: SpecialHandGroup[]; rest: Card[] } {
+  let remaining = [...hand];
+  const groups: SpecialHandGroup[] = [];
+
+  if (enable33568) {
+    while (true) {
+      const r3 = remaining.filter((c) => c.rank === 3);
+      const r5 = remaining.filter((c) => c.rank === 5);
+      const r6 = remaining.filter((c) => c.rank === 6);
+      const r8 = remaining.filter((c) => c.rank === 8);
+      if (r3.length < 2 || r5.length < 1 || r6.length < 1 || r8.length < 1) break;
+      const best = pickBestCombination([r3, r3, r5, r6, r8]);
+      if (!best) break;
+      const used = new Set(best.cards.map((c) => c.id));
+      remaining = remaining.filter((c) => !used.has(c.id));
+      groups.push({ kind: '33568', label: '👑33568', colorGrade: best.grade, cards: best.cards });
+    }
+  }
+
+  while (true) {
+    const r4 = remaining.filter((c) => c.rank === 4);
+    const rA = remaining.filter((c) => c.rank === 14);
+    if (r4.length < 2 || rA.length < 1) break;
+    const best = pickBestCombination([r4, r4, rA]);
+    if (!best) break;
+    const used = new Set(best.cards.map((c) => c.id));
+    remaining = remaining.filter((c) => !used.has(c.id));
+    groups.push({ kind: '414', label: '🔥414', colorGrade: best.grade, cards: best.cards });
+  }
+
+  return { groups, rest: sortHand(remaining, huiRank) };
 }
 
 export function formatRank(rank: Rank): string {

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { canBeat, checkIntercept, createDeck, evaluateCombo, isInterceptableCombo } from '../src/combo';
+import {
+  canBeat,
+  checkIntercept,
+  createDeck,
+  evaluateCombo,
+  groupHandWithSpecials,
+  isInterceptableCombo,
+} from '../src/combo';
 import { Card, Rank, Suit } from '../src/types';
 
 let seq = 0;
@@ -175,17 +182,46 @@ describe('Super combos: 四幺四 and 三三五六八', () => {
 });
 
 describe('Intercept (点 / 岔)', () => {
-  it('allows CHA on non-joker single and DIAN on non-joker pair, blocks jokers and other combos', () => {
+  it('allows CHA on non-joker single, blocks DIAN on ordinary pair, allows DIAN only after CHA', () => {
     const single6 = evaluateCombo([card(6, 'H')], null)!;
     const pair6 = evaluateCombo([card(6, 'S'), card(6, 'C')], null)!;
     const singleJoker = evaluateCombo([card(16, 'J')], null)!;
 
-    expect(isInterceptableCombo(single6)).toBe(true);
-    expect(isInterceptableCombo(pair6)).toBe(true);
-    expect(isInterceptableCombo(singleJoker)).toBe(false);
+    // Normal play: only non-joker single is interceptable; ordinary pair is NOT
+    expect(isInterceptableCombo(single6, false)).toBe(true);
+    expect(isInterceptableCombo(pair6, false)).toBe(false);
+    expect(isInterceptableCombo(singleJoker, false)).toBe(false);
 
-    expect(checkIntercept([card(6, 'S'), card(6, 'C')], single6)).toBe('CHA');
-    expect(checkIntercept([card(6, 'D')], pair6)).toBe('DIAN');
-    expect(checkIntercept([card(7, 'S'), card(7, 'C')], single6)).toBeNull();
+    // Inside intercept chain (after CHA): pair IS interceptable (DIAN)
+    expect(isInterceptableCombo(pair6, true)).toBe(true);
+
+    expect(checkIntercept([card(6, 'S'), card(6, 'C')], single6, false)).toBe('CHA');
+    expect(checkIntercept([card(6, 'D')], pair6, false)).toBeNull(); // ordinary pair cannot be DIAN!
+    expect(checkIntercept([card(6, 'D')], pair6, true)).toBe('DIAN'); // post-CHA pair CAN be DIAN!
+    expect(checkIntercept([card(7, 'S'), card(7, 'C')], single6, false)).toBeNull();
+  });
+});
+
+describe('Special hand auto-grouping (33568 / 414)', () => {
+  it('extracts 33568 and 414 prioritizing best color grade', () => {
+    const hand = [
+      card(3, 'H'),
+      card(3, 'D'),
+      card(5, 'H'),
+      card(6, 'D'),
+      card(8, 'H'),
+      card(4, 'H'),
+      card(4, 'D'),
+      card(14, 'H'),
+      card(14, 'S'),
+      card(15, 'C'),
+    ];
+    const { groups, rest } = groupHandWithSpecials(hand, null, true);
+    expect(groups).toHaveLength(2);
+    expect(groups[0].kind).toBe('33568');
+    expect(groups[0].colorGrade).toBe(3); // pure red!
+    expect(groups[1].kind).toBe('414');
+    expect(groups[1].colorGrade).toBe(3); // pure red (picked red A over black A)!
+    expect(rest).toHaveLength(2); // remaining black A and 2C
   });
 });
