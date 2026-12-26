@@ -4,6 +4,7 @@ import {
   findHints,
   findPlayableIntercepts,
   formatRank,
+  groupHandWithSpecials,
   PublicPlayer,
   RoomSnapshot,
 } from '@poker33568/shared';
@@ -171,6 +172,8 @@ export function TableView({ snapshot, send }: TableViewProps) {
   const [now, setNow] = useState(Date.now());
   const [isPortraitMobile, setIsPortraitMobile] = useState(false);
   const [dismissRotateHint, setDismissRotateHint] = useState(false);
+  const [groupSpecials, setGroupSpecials] = useState(true);
+  const [confirmEndGame, setConfirmEndGame] = useState(false);
 
   const {
     players,
@@ -233,8 +236,8 @@ export function TableView({ snapshot, send }: TableViewProps) {
     ) {
       return [];
     }
-    return findPlayableIntercepts(myHand, lastPlay.combo);
-  }, [phase, lastPlay, interceptClosed, myPlayerId, myHand]);
+    return findPlayableIntercepts(myHand, lastPlay.combo, playSubPhase === 'INTERCEPT_CHAIN');
+  }, [phase, lastPlay, interceptClosed, myPlayerId, myHand, playSubPhase]);
 
   const canExtend =
     config.enableExtend &&
@@ -268,6 +271,23 @@ export function TableView({ snapshot, send }: TableViewProps) {
     const anchor = anchorByPlayerId.get(lastPlay.playerId) ?? 'top';
     return FLY_FROM_OFFSET[anchor];
   }, [lastPlay, anchorByPlayerId]);
+
+  const groupedHand = useMemo(
+    () => groupHandWithSpecials(myHand, huiRank, config.enable33568),
+    [myHand, huiRank, config.enable33568]
+  );
+
+  const toggleGroupSelect = (cardIds: string[]) => {
+    setSelectedIds((prev) => {
+      const allSelected = cardIds.every((id) => prev.includes(id));
+      if (allSelected) {
+        return prev.filter((id) => !cardIds.includes(id));
+      }
+      const next = new Set(prev);
+      for (const id of cardIds) next.add(id);
+      return [...next];
+    });
+  };
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -338,6 +358,18 @@ export function TableView({ snapshot, send }: TableViewProps) {
           )}
           <button
             type="button"
+            onClick={() => setGroupSpecials((v) => !v)}
+            className={[
+              'px-2.5 py-1 rounded-lg text-[11px] font-bold border',
+              groupSpecials
+                ? 'bg-purple-500/85 text-white border-purple-300'
+                : 'bg-emerald-900/80 text-emerald-100 border-emerald-700',
+            ].join(' ')}
+          >
+            {groupSpecials ? '理牌: 优先组牌' : '理牌: 按点数'}
+          </button>
+          <button
+            type="button"
             onClick={() => send({ type: 'TOGGLE_AUTOPLAY' })}
             className={[
               'px-2.5 py-1 rounded-lg text-[11px] font-bold border',
@@ -348,6 +380,37 @@ export function TableView({ snapshot, send }: TableViewProps) {
           >
             {me?.autoPlay ? '取消托管' : '托管'}
           </button>
+          {me?.isHost && (
+            confirmEndGame ? (
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmEndGame(false);
+                    send({ type: 'END_GAME' });
+                  }}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-black bg-rose-600 text-white border border-rose-300"
+                >
+                  确认结束
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmEndGame(false)}
+                  className="px-2 py-1 rounded-lg text-[11px] bg-slate-800 text-slate-200 border border-slate-600"
+                >
+                  取消
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmEndGame(true)}
+                className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-950/80 text-rose-200 border border-rose-700/80 hover:bg-rose-900"
+              >
+                结束游戏
+              </button>
+            )
+          )}
         </div>
       </div>
 
@@ -534,21 +597,75 @@ export function TableView({ snapshot, send }: TableViewProps) {
             </div>
           )}
 
-          {/* Large overlapping single-row hand */}
-          <div className="flex-1 flex justify-center overflow-x-auto pt-6 pb-1 px-2">
-            <div className="flex items-end">
-              {myHand.map((card, idx) => (
-                <CardView
-                  key={card.id}
-                  card={card}
-                  huiRank={huiRank}
-                  size="hand"
-                  selected={selectedIds.includes(card.id)}
-                  onClick={() => toggleSelect(card.id)}
-                  style={idx === 0 ? undefined : { marginLeft: `${handOverlapMargin}px` }}
-                />
-              ))}
-            </div>
+          {/* Large overlapping single-row hand (with optional 33568/414 auto-grouping) */}
+          <div className="flex-1 flex justify-center overflow-x-auto pt-7 pb-1 px-2">
+            {groupSpecials && groupedHand.groups.length > 0 ? (
+              <div className="flex items-end gap-3">
+                {groupedHand.groups.map((grp, gIdx) => {
+                  const grpIds = grp.cards.map((c) => c.id);
+                  const allSelected = grpIds.every((id) => selectedIds.includes(id));
+                  return (
+                    <div key={`${grp.kind}-${gIdx}`} className="relative flex items-end">
+                      <button
+                        type="button"
+                        onClick={() => toggleGroupSelect(grpIds)}
+                        className={[
+                          'absolute -top-6 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap px-2 py-0.5 rounded-full text-[10px] font-black shadow border transition',
+                          allSelected
+                            ? 'bg-amber-400 text-emerald-950 border-amber-200'
+                            : 'bg-purple-600/90 text-white border-purple-300 hover:bg-purple-500',
+                        ].join(' ')}
+                      >
+                        {grp.label}
+                      </button>
+                      <div className="flex items-end rounded-xl ring-2 ring-purple-400/60 p-0.5 bg-purple-950/30">
+                        {grp.cards.map((card, idx) => (
+                          <CardView
+                            key={card.id}
+                            card={card}
+                            huiRank={huiRank}
+                            size="hand"
+                            selected={selectedIds.includes(card.id)}
+                            onClick={() => toggleSelect(card.id)}
+                            style={idx === 0 ? undefined : { marginLeft: `${Math.max(handOverlapMargin, -36)}px` }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {groupedHand.rest.length > 0 && (
+                  <div className="flex items-end">
+                    {groupedHand.rest.map((card, idx) => (
+                      <CardView
+                        key={card.id}
+                        card={card}
+                        huiRank={huiRank}
+                        size="hand"
+                        selected={selectedIds.includes(card.id)}
+                        onClick={() => toggleSelect(card.id)}
+                        style={idx === 0 ? undefined : { marginLeft: `${handOverlapMargin}px` }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex items-end">
+                {myHand.map((card, idx) => (
+                  <CardView
+                    key={card.id}
+                    card={card}
+                    huiRank={huiRank}
+                    size="hand"
+                    selected={selectedIds.includes(card.id)}
+                    onClick={() => toggleSelect(card.id)}
+                    style={idx === 0 ? undefined : { marginLeft: `${handOverlapMargin}px` }}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>
