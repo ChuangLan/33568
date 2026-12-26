@@ -224,11 +224,6 @@ export class GameRoom {
     } else {
       this.config.deckMode = 'DOUBLE';
     }
-    if (n !== 4 && n !== 6 && this.config.mode === 'TEAM') {
-      this.config.mode = 'SOLO';
-    } else if ((n === 4 || n === 6) && this.phase === 'LOBBY') {
-      // keep user choice if explicitly set, default TEAM for 4 or 6
-    }
   }
 
   updateConfig(requesterId: string, patch: Partial<RoomConfig>): void {
