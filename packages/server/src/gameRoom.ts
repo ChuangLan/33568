@@ -394,7 +394,7 @@ export class GameRoom {
 
     if (this.config.mode === 'TEAM' && this.teamProgress) {
       const huiName = formatRank(this.teamProgress.currentHuiRank);
-      const teamLabel = this.teamProgress.currentHuiTeam === 0 ? '奇数队' : '偶数队';
+      const teamLabel = this.teamProgress.currentHuiTeam === 0 ? '红队' : '蓝队';
       if (this.teamProgress.gouHuiLaiTeam !== null) {
         this.pushAnnouncement(`第 ${this.roundNumber} 场开始！【勾回来场】打 ${teamLabel} 的 ${huiName}，本场免贡！`);
       } else {
@@ -1132,14 +1132,14 @@ export class GameRoom {
     );
     this.teamProgress = res.nextProgress;
 
-    const teamLabel = firstFinisherTeam === 0 ? '奇数队' : '偶数队';
+    const teamLabel = firstFinisherTeam === 0 ? '红队' : '蓝队';
     let headline = '';
     if (res.wonMatch) {
       headline = `🏆 ${teamLabel} 过 A 成功，赢得整局比赛！`;
     } else if (res.gouHuiLaiSucceeded) {
       headline = `🔥 ${teamLabel} 全抓对手，成功「勾回来」回到 J！`;
     } else if (res.gouHuiLaiTriggered) {
-      const fallenLabel = firstFinisherTeam === 0 ? '偶数队' : '奇数队';
+      const fallenLabel = firstFinisherTeam === 0 ? '蓝队' : '红队';
       headline = `💥 ${teamLabel} 全抓反杀！${fallenLabel} 退回 3，下场免贡「勾回来」打 3！`;
     } else if (caughtPlayers.length > 0) {
       headline = `${teamLabel} 抓住 ${caughtPlayers.length} 人${res.levelDelta > 0 ? `，升至 ${formatRank(this.teamProgress.levels[firstFinisherTeam])}` : '（关卡未全抓，不升级）'}`;

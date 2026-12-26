@@ -76,8 +76,8 @@ export function LobbyView({ snapshot, send, onLeave }: LobbyViewProps) {
                   'rounded-xl p-2.5 border flex items-center justify-between',
                   config.mode === 'TEAM'
                     ? p.team === 0
-                      ? 'bg-sky-950/50 border-sky-700/60'
-                      : 'bg-rose-950/50 border-rose-700/60'
+                      ? 'bg-rose-950/55 border-rose-700/60'
+                      : 'bg-sky-950/55 border-sky-700/60'
                     : 'bg-emerald-900/50 border-emerald-700/60',
                 ].join(' ')}
               >
@@ -89,7 +89,7 @@ export function LobbyView({ snapshot, send, onLeave }: LobbyViewProps) {
                     <span className="text-sm font-semibold truncate">{p.name}</span>
                   </div>
                   <div className="text-[11px] text-emerald-300/80 mt-0.5">
-                    {config.mode === 'TEAM' ? (p.team === 0 ? '奇数队' : '偶数队') : '单人'} ·{' '}
+                    {config.mode === 'TEAM' ? (p.team === 0 ? '红队' : '蓝队') : '单人'} ·{' '}
                     {p.isHost ? '房主' : p.ready ? '已准备' : '未准备'}
                   </div>
                 </div>

@@ -160,8 +160,8 @@ function OpponentSeat({
               'w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center font-black text-xs sm:text-sm border-2',
               isTeamMode
                 ? player.team === 0
-                  ? 'bg-sky-900 border-sky-400 text-sky-100'
-                  : 'bg-rose-900 border-rose-400 text-rose-100'
+                  ? 'bg-rose-900 border-rose-400 text-rose-100'
+                  : 'bg-sky-900 border-sky-400 text-sky-100'
                 : 'bg-emerald-800 border-emerald-400 text-emerald-100',
             ].join(' ')}
           >
@@ -177,8 +177,8 @@ function OpponentSeat({
         <div className="min-w-0 flex-1">
           <div className="text-xs font-bold text-white truncate max-w-[78px]">{player.name}</div>
           <div className="flex items-center gap-1 mt-0.5 text-[10px]">
-            <span className={player.team === 0 ? 'text-sky-300' : 'text-rose-300'}>
-              {isTeamMode ? (player.team === 0 ? '奇数队' : '偶数队') : `${player.soloScore}分`}
+            <span className={player.team === 0 ? 'text-rose-300' : 'text-sky-300'}>
+              {isTeamMode ? (player.team === 0 ? '红队' : '蓝队') : `${player.soloScore}分`}
             </span>
             {isTurn && remainSec !== null && (
               <span className="text-amber-300 font-extrabold">{remainSec}s</span>
@@ -387,11 +387,11 @@ export function TableView({ snapshot, send }: TableViewProps) {
                 {teamProgress.gouHuiLaiTeam !== null ? '🔥勾回来 ' : ''}
                 打会儿 {formatRank(teamProgress.currentHuiRank)}
               </span>
-              <span className="px-1.5 py-0.5 rounded bg-sky-950/80 border border-sky-700/60 text-sky-200 text-[11px] font-bold">
-                奇 {formatRank(teamProgress.levels[0])}
-              </span>
               <span className="px-1.5 py-0.5 rounded bg-rose-950/80 border border-rose-700/60 text-rose-200 text-[11px] font-bold">
-                偶 {formatRank(teamProgress.levels[1])}
+                红 {formatRank(teamProgress.levels[0])}
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-sky-950/80 border border-sky-700/60 text-sky-200 text-[11px] font-bold">
+                蓝 {formatRank(teamProgress.levels[1])}
               </span>
             </div>
           ) : (
@@ -669,8 +669,8 @@ export function TableView({ snapshot, send }: TableViewProps) {
                   'w-10 h-10 rounded-full flex items-center justify-center font-black text-sm border-2',
                   config.mode === 'TEAM'
                     ? me.team === 0
-                      ? 'bg-sky-900 border-sky-400 text-sky-100'
-                      : 'bg-rose-900 border-rose-400 text-rose-100'
+                      ? 'bg-rose-900 border-rose-400 text-rose-100'
+                      : 'bg-sky-900 border-sky-400 text-sky-100'
                     : 'bg-amber-900 border-amber-400 text-amber-100',
                 ].join(' ')}
               >
@@ -679,7 +679,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
               <div className="text-xs">
                 <div className="font-bold text-white max-w-[84px] truncate">{me.name}</div>
                 <div className="text-[11px] text-amber-300 font-bold">
-                  {config.mode === 'TEAM' ? (me.team === 0 ? '奇数队' : '偶数队') : `${me.soloScore}分`} · {myHand.length}张
+                  {config.mode === 'TEAM' ? (me.team === 0 ? '红队' : '蓝队') : `${me.soloScore}分`} · {myHand.length}张
                 </div>
               </div>
             </div>
