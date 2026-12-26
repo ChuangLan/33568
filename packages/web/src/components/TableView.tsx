@@ -7,6 +7,7 @@ import {
   groupHandWithSpecials,
   PublicPlayer,
   RoomSnapshot,
+  TablePlay,
 } from '@poker33568/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { CardView } from './CardView';
@@ -71,6 +72,47 @@ const FLY_FROM_OFFSET: Record<SeatAnchor, { x: string; y: string }> = {
   'right-top': { x: '220px', y: '-70px' },
   'right-bottom': { x: '220px', y: '50px' },
 };
+
+interface ScatteredPlay {
+  play: TablePlay;
+  fromX: string;
+  fromY: string;
+  toX: number;
+  toY: number;
+  rot: number;
+  cardTilts: { rot: number; dy: number }[];
+}
+
+function seededUnit(seed: number): number {
+  const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+function computeScatter(play: TablePlay, anchor: SeatAnchor): ScatteredPlay {
+  const origin = FLY_FROM_OFFSET[anchor];
+  const baseSeed = play.playSeq * 31 + play.combo.cards.length * 7;
+  // Slight directional bias toward the player who tossed the cards, plus organic randomness
+  const biasX = anchor.includes('left') ? -18 : anchor.includes('right') ? 18 : 0;
+  const biasY = anchor.includes('top') ? -10 : anchor === 'bottom' ? 12 : 0;
+  const toX = Math.round((seededUnit(baseSeed + 1) - 0.5) * 86 + biasX);
+  const toY = Math.round((seededUnit(baseSeed + 2) - 0.5) * 42 + biasY);
+  const rot = Math.round((seededUnit(baseSeed + 3) - 0.5) * 26); // -13deg .. +13deg
+
+  const cardTilts = play.combo.cards.map((_, idx) => ({
+    rot: Math.round((seededUnit(baseSeed + 10 + idx * 3) - 0.5) * 12),
+    dy: Math.round((seededUnit(baseSeed + 11 + idx * 3) - 0.5) * 8),
+  }));
+
+  return {
+    play,
+    fromX: origin.x,
+    fromY: origin.y,
+    toX,
+    toY,
+    rot,
+    cardTilts,
+  };
+}
 
 function comboBadgeLabel(type: ComboType, interceptKind?: 'CHA' | 'DIAN'): string | null {
   if (interceptKind === 'CHA') return '⚡ 岔！';
@@ -174,6 +216,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
   const [dismissRotateHint, setDismissRotateHint] = useState(false);
   const [groupSpecials, setGroupSpecials] = useState(true);
   const [confirmEndGame, setConfirmEndGame] = useState(false);
+  const [tablePile, setTablePile] = useState<ScatteredPlay[]>([]);
 
   const {
     players,
@@ -266,16 +309,27 @@ export function TableView({ snapshot, send }: TableViewProps) {
     return { opponentEntries: entries, anchorByPlayerId: map };
   }, [players, myPlayerId]);
 
-  const lastPlayOrigin = useMemo(() => {
-    if (!lastPlay) return FLY_FROM_OFFSET.bottom;
-    const anchor = anchorByPlayerId.get(lastPlay.playerId) ?? 'top';
-    return FLY_FROM_OFFSET[anchor];
-  }, [lastPlay, anchorByPlayerId]);
-
   const groupedHand = useMemo(
     () => groupHandWithSpecials(myHand, huiRank, config.enable33568),
     [myHand, huiRank, config.enable33568]
   );
+
+  // Clear scattered table pile when starting a new round
+  useEffect(() => {
+    setTablePile([]);
+  }, [snapshot.roundNumber]);
+
+  // Accumulate each new play onto the messy table pile (new plays stack on top of older ones)
+  useEffect(() => {
+    if (!lastPlay) return;
+    setTablePile((prev) => {
+      if (prev.some((item) => item.play.playSeq === lastPlay.playSeq)) return prev;
+      const anchor = anchorByPlayerId.get(lastPlay.playerId) ?? 'top';
+      const entry = computeScatter(lastPlay, anchor);
+      const next = [...prev, entry];
+      return next.length > 22 ? next.slice(next.length - 22) : next;
+    });
+  }, [lastPlay, anchorByPlayerId]);
 
   const toggleGroupSelect = (cardIds: string[]) => {
     setSelectedIds((prev) => {
@@ -320,11 +374,6 @@ export function TableView({ snapshot, send }: TableViewProps) {
           : myHand.length <= 22
             ? -44
             : -50;
-
-  const badge = lastPlay ? comboBadgeLabel(lastPlay.combo.type, lastPlay.interceptKind) : null;
-  const isSpecialCombo =
-    lastPlay !== null &&
-    (lastPlay.combo.tier <= 3 || Boolean(lastPlay.interceptKind));
 
   return (
     <div className="h-[100dvh] w-screen felt-bg table-oval relative overflow-hidden flex flex-col justify-between">
@@ -470,42 +519,81 @@ export function TableView({ snapshot, send }: TableViewProps) {
           )}
         </div>
 
-        {/* Animated played cards flying from the actor's seat */}
-        {lastPlay ? (
-          <div
-            key={lastPlay.playSeq}
-            style={
-              {
-                '--from-x': lastPlayOrigin.x,
-                '--from-y': lastPlayOrigin.y,
-              } as React.CSSProperties
-            }
-            className={[
-              'animate-card-fly flex flex-col items-center space-y-1.5 rounded-2xl px-3 py-1.5',
-              isSpecialCombo ? 'animate-bomb-pulse' : '',
-            ].join(' ')}
-          >
-            <div className="flex items-center gap-1.5 text-xs">
-              <span className="px-2 py-0.5 rounded-full bg-black/50 text-emerald-100 font-bold">
-                {nameOf(lastPlay.playerId)}
-              </span>
-              {badge && (
-                <span className="px-2 py-0.5 rounded-full bg-amber-400 text-emerald-950 font-black shadow">
-                  {badge}
-                </span>
-              )}
+        {/* Scattered pile of played cards (new plays fly in and layer on top of older ones) */}
+        <div className="relative w-full flex-1 flex items-center justify-center min-h-[130px] sm:min-h-[160px]">
+          {tablePile.length === 0 && !lastPlay && (
+            <div className="text-xs text-emerald-200/70 bg-black/25 px-3 py-1 rounded-full">
+              自由领出阶段
             </div>
-            <div className="flex items-center justify-center -space-x-5 sm:-space-x-6">
-              {lastPlay.combo.cards.map((c) => (
-                <CardView key={c.id} card={c} huiRank={huiRank} size="table" />
-              ))}
+          )}
+
+          {tablePile.map((entry, idx) => {
+            const isActiveTop = lastPlay !== null && entry.play.playSeq === lastPlay.playSeq;
+            const entryBadge = isActiveTop
+              ? comboBadgeLabel(entry.play.combo.type, entry.play.interceptKind)
+              : null;
+            const entrySpecial =
+              isActiveTop && (entry.play.combo.tier <= 3 || Boolean(entry.play.interceptKind));
+
+            return (
+              <div
+                key={entry.play.playSeq}
+                style={
+                  {
+                    zIndex: isActiveTop ? 25 : idx + 1,
+                    '--from-x': entry.fromX,
+                    '--from-y': entry.fromY,
+                    '--from-rot': `${entry.rot * 1.6}deg`,
+                    '--to-x': `${entry.toX}px`,
+                    '--to-y': `${entry.toY}px`,
+                    '--to-rot': `${entry.rot}deg`,
+                  } as React.CSSProperties
+                }
+                className={[
+                  'absolute animate-card-fly flex flex-col items-center space-y-1 transition-[filter,opacity] duration-300',
+                  isActiveTop ? 'opacity-100 brightness-100' : 'opacity-85 brightness-[0.82]',
+                  entrySpecial ? 'animate-bomb-pulse rounded-2xl' : '',
+                ].join(' ')}
+              >
+                {isActiveTop && (
+                  <div className="flex items-center gap-1.5 text-xs mb-0.5">
+                    <span className="px-2 py-0.5 rounded-full bg-black/65 text-emerald-100 font-bold shadow">
+                      {nameOf(entry.play.playerId)}
+                    </span>
+                    {entryBadge && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-400 text-emerald-950 font-black shadow">
+                        {entryBadge}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-center -space-x-5 sm:-space-x-6">
+                  {entry.play.combo.cards.map((c, cIdx) => {
+                    const tilt = entry.cardTilts[cIdx] ?? { rot: 0, dy: 0 };
+                    return (
+                      <CardView
+                        key={c.id}
+                        card={c}
+                        huiRank={huiRank}
+                        size="table"
+                        style={{
+                          transform: `rotate(${tilt.rot}deg) translateY(${tilt.dy}px)`,
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+
+          {tablePile.length > 0 && !lastPlay && (
+            <div className="z-30 px-3 py-1 rounded-full bg-black/55 border border-emerald-500/60 text-emerald-100 text-xs font-bold shadow-lg">
+              新一轮 · 自由领出
             </div>
-          </div>
-        ) : (
-          <div className="text-xs text-emerald-200/70 bg-black/25 px-3 py-1 rounded-full">
-            自由领出阶段
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Bottom player area (Happy Landlord style: action buttons floating right above large single-row hand) */}
