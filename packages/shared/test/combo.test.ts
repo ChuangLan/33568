@@ -1,0 +1,191 @@
+import { describe, expect, it } from 'vitest';
+import { canBeat, checkIntercept, createDeck, evaluateCombo, isInterceptableCombo } from '../src/combo';
+import { Card, Rank, Suit } from '../src/types';
+
+let seq = 0;
+function card(rank: Rank, suit: Suit = 'H', deck: 0 | 1 = 0): Card {
+  seq += 1;
+  return { id: `${deck}-${suit}-${rank}-${seq}`, deck, suit, rank };
+}
+
+describe('Deck creation', () => {
+  it('creates 54 cards for single deck and 108 for double deck', () => {
+    expect(createDeck('SINGLE')).toHaveLength(54);
+    expect(createDeck('DOUBLE')).toHaveLength(108);
+  });
+});
+
+describe('Hui (会儿) rank ordering and straights', () => {
+  it('ranks 会儿 between 2 and Small Joker for singles, pairs, triples, bombs', () => {
+    const hui: Rank = 3;
+    const single2 = evaluateCombo([card(15)], hui)!;
+    const singleHui3 = evaluateCombo([card(3)], hui)!;
+    const smallJoker = evaluateCombo([card(16, 'J')], hui)!;
+
+    expect(canBeat(singleHui3, single2)).toBe(true);
+    expect(canBeat(smallJoker, singleHui3)).toBe(true);
+    expect(canBeat(single2, singleHui3)).toBe(false);
+
+    const bomb2 = evaluateCombo([card(15), card(15, 'S'), card(15, 'D'), card(15, 'C')], hui)!;
+    const bomb3 = evaluateCombo([card(3), card(3, 'S'), card(3, 'D'), card(3, 'C')], hui)!;
+    expect(canBeat(bomb3, bomb2)).toBe(true);
+  });
+
+  it('allows 会儿 inside straights and double straights using natural rank', () => {
+    const hui: Rank = 3;
+    const s3to7 = evaluateCombo([card(3), card(4), card(5), card(6), card(7)], hui);
+    const s4to8 = evaluateCombo([card(4), card(5), card(6), card(7), card(8)], hui);
+    expect(s3to7?.type).toBe('STRAIGHT');
+    expect(s3to7?.primaryRank).toBe(3);
+    expect(canBeat(s4to8!, s3to7!)).toBe(true);
+    expect(canBeat(s3to7!, s4to8!)).toBe(false);
+
+    const ds3to5 = evaluateCombo([card(3), card(3, 'S'), card(4), card(4, 'S'), card(5), card(5, 'S')], hui);
+    expect(ds3to5?.type).toBe('DOUBLE_STRAIGHT');
+    expect(ds3to5?.primaryRank).toBe(3);
+  });
+});
+
+describe('Straights and Double Straights (same-length rule)', () => {
+  it('requires exact same length for straight vs straight and double straight vs double straight', () => {
+    const s6to10 = evaluateCombo([card(6), card(7), card(8), card(9), card(10)], null)!;
+    const s7toJ = evaluateCombo([card(7), card(8), card(9), card(10), card(11)], null)!;
+    const s8toQ = evaluateCombo([card(8), card(9), card(10), card(11), card(12)], null)!;
+    const s8toK = evaluateCombo([card(8), card(9), card(10), card(11), card(12), card(13)], null)!;
+
+    expect(canBeat(s7toJ, s6to10)).toBe(true);
+    expect(canBeat(s8toK, s8toQ)).toBe(false); // different length!
+    expect(canBeat(s8toQ, s8toK)).toBe(false);
+
+    const ds5to7 = evaluateCombo([card(5), card(5, 'S'), card(6), card(6, 'S'), card(7), card(7, 'S')], null)!;
+    const ds6to8 = evaluateCombo([card(6), card(6, 'S'), card(7), card(7, 'S'), card(8), card(8, 'S')], null)!;
+    const ds6to9 = evaluateCombo(
+      [card(6), card(6, 'S'), card(7), card(7, 'S'), card(8), card(8, 'S'), card(9), card(9, 'S')],
+      null
+    )!;
+
+    expect(canBeat(ds6to8, ds5to7)).toBe(true);
+    expect(canBeat(ds6to9, ds5to7)).toBe(false);
+  });
+
+  it('allows any double straight to beat any single straight', () => {
+    const longStraight = evaluateCombo(
+      [card(3), card(4), card(5), card(6), card(7), card(8), card(9), card(10), card(11), card(12), card(13)],
+      null
+    )!;
+    const shortDouble = evaluateCombo([card(3), card(3, 'S'), card(4), card(4, 'S'), card(5), card(5, 'S')], null)!;
+    expect(canBeat(shortDouble, longStraight)).toBe(true);
+    expect(canBeat(longStraight, shortDouble)).toBe(false);
+  });
+});
+
+describe('Bombs and Joker Bombs (1.5 / 2.5 weights)', () => {
+  it('orders all double-deck joker and regular bombs accurately', () => {
+    const twoSmall = evaluateCombo([card(16, 'J', 0), card(16, 'J', 1)], null)!; // 3
+    const smallBig = evaluateCombo([card(16, 'J', 0), card(17, 'J', 0)], null)!; // 4 (smallest 4)
+    const four3 = evaluateCombo([card(3), card(3, 'S'), card(3, 'D'), card(3, 'C')], null)!; // 4
+    const four2 = evaluateCombo([card(15), card(15, 'S'), card(15, 'D'), card(15, 'C')], null)!; // 4
+    const twoBig = evaluateCombo([card(17, 'J', 0), card(17, 'J', 1)], null)!; // 5 (smallest 5)
+    const five3 = evaluateCombo([card(3), card(3, 'S'), card(3, 'D'), card(3, 'C'), card(3, 'H', 1)], null)!; // 5
+    const twoSmallOneBig = evaluateCombo([card(16, 'J', 0), card(16, 'J', 1), card(17, 'J', 0)], null)!; // 5.5
+    const six3 = evaluateCombo(
+      [card(3), card(3, 'S'), card(3, 'D'), card(3, 'C'), card(3, 'H', 1), card(3, 'S', 1)],
+      null
+    )!; // 6
+    const oneSmallTwoBig = evaluateCombo([card(16, 'J', 0), card(17, 'J', 0), card(17, 'J', 1)], null)!; // 6.5
+    const seven3 = evaluateCombo(
+      [card(3), card(3, 'S'), card(3, 'D'), card(3, 'C'), card(3, 'H', 1), card(3, 'S', 1), card(3, 'D', 1)],
+      null
+    )!; // 7
+    const fourJokers = evaluateCombo(
+      [card(16, 'J', 0), card(16, 'J', 1), card(17, 'J', 0), card(17, 'J', 1)],
+      null
+    )!; // 8 (smallest 8)
+    const eight3 = evaluateCombo(
+      [
+        card(3),
+        card(3, 'S'),
+        card(3, 'D'),
+        card(3, 'C'),
+        card(3, 'H', 1),
+        card(3, 'S', 1),
+        card(3, 'D', 1),
+        card(3, 'C', 1),
+      ],
+      null
+    )!; // 8
+
+    const ordered = [
+      twoSmall,
+      smallBig,
+      four3,
+      four2,
+      twoBig,
+      five3,
+      twoSmallOneBig,
+      six3,
+      oneSmallTwoBig,
+      seven3,
+      fourJokers,
+      eight3,
+    ];
+
+    for (let i = 0; i < ordered.length - 1; i++) {
+      expect(canBeat(ordered[i + 1], ordered[i])).toBe(true);
+      expect(canBeat(ordered[i], ordered[i + 1])).toBe(false);
+    }
+
+    // Two small jokers is a tier-3 bomb, beats any tier-4 double straight
+    const ds = evaluateCombo([card(11), card(11, 'S'), card(12), card(12, 'S'), card(13), card(13, 'S')], null)!;
+    expect(canBeat(twoSmall, ds)).toBe(true);
+  });
+});
+
+describe('Super combos: 四幺四 and 三三五六八', () => {
+  it('ranks 三三五六八 > 四幺四 > eight-of-a-kind and compares color grades properly', () => {
+    const eight2 = evaluateCombo(
+      [
+        card(15),
+        card(15, 'S'),
+        card(15, 'D'),
+        card(15, 'C'),
+        card(15, 'H', 1),
+        card(15, 'S', 1),
+        card(15, 'D', 1),
+        card(15, 'C', 1),
+      ],
+      null
+    )!;
+    const mixed414 = evaluateCombo([card(4, 'H'), card(14, 'S'), card(4, 'D')], null)!;
+    const pureBlack414 = evaluateCombo([card(4, 'S'), card(14, 'C'), card(4, 'C')], null)!;
+    const pureRed414 = evaluateCombo([card(4, 'H'), card(14, 'D'), card(4, 'D')], null)!;
+    const heartFlush414 = evaluateCombo([card(4, 'H', 0), card(14, 'H', 0), card(4, 'H', 1)], null)!;
+    const mixed33568 = evaluateCombo([card(3, 'H'), card(3, 'S'), card(5, 'D'), card(6, 'C'), card(8, 'H')], 3, true)!;
+
+    expect(canBeat(mixed414, eight2)).toBe(true);
+    expect(canBeat(pureBlack414, mixed414)).toBe(true);
+    expect(canBeat(pureRed414, pureBlack414)).toBe(true);
+    expect(canBeat(heartFlush414, pureRed414)).toBe(true);
+    expect(canBeat(mixed33568, heartFlush414)).toBe(true);
+    // Same color grade cannot beat each other
+    expect(canBeat(mixed414, mixed414)).toBe(false);
+    // Respects enable33568=false
+    expect(evaluateCombo([card(3, 'H'), card(3, 'S'), card(5, 'D'), card(6, 'C'), card(8, 'H')], 3, false)).toBeNull();
+  });
+});
+
+describe('Intercept (点 / 岔)', () => {
+  it('allows CHA on non-joker single and DIAN on non-joker pair, blocks jokers and other combos', () => {
+    const single6 = evaluateCombo([card(6, 'H')], null)!;
+    const pair6 = evaluateCombo([card(6, 'S'), card(6, 'C')], null)!;
+    const singleJoker = evaluateCombo([card(16, 'J')], null)!;
+
+    expect(isInterceptableCombo(single6)).toBe(true);
+    expect(isInterceptableCombo(pair6)).toBe(true);
+    expect(isInterceptableCombo(singleJoker)).toBe(false);
+
+    expect(checkIntercept([card(6, 'S'), card(6, 'C')], single6)).toBe('CHA');
+    expect(checkIntercept([card(6, 'D')], pair6)).toBe('DIAN');
+    expect(checkIntercept([card(7, 'S'), card(7, 'C')], single6)).toBeNull();
+  });
+});
