@@ -6,7 +6,6 @@ import {
   createInitialTeamProgress,
   DEFAULT_ROOM_CONFIG,
   evaluateCombo,
-  findHints,
   findPlayableIntercepts,
   formatRank,
   GamePhase,
@@ -35,6 +34,13 @@ import {
   canBeat,
 } from '@poker33568/shared';
 import crypto from 'node:crypto';
+import {
+  AiPlayerInfo,
+  chooseSmartIntercept,
+  chooseSmartPlay,
+  chooseSmartReturnTribute,
+  evaluateHandStructure,
+} from './ai';
 
 export interface InternalPlayer {
   id: string;
@@ -1237,9 +1243,9 @@ export class GameRoom {
       for (const id of this.tribute.receivers) {
         const p = this.getPlayer(id);
         if (p && (p.isBot || p.autoPlay) && !this.tribute.submittedReturners.has(id)) {
-          const min = getMinSingleCard(p.hand, this.currentHuiRank);
-          if (min) {
-            this.handleTributeReturn(id, min.id);
+          const bestReturn = chooseSmartReturnTribute(p.hand, this.currentHuiRank, this.config.enable33568);
+          if (bestReturn) {
+            this.handleTributeReturn(id, bestReturn.id);
             return;
           }
         }
@@ -1258,15 +1264,60 @@ export class GameRoom {
 
     if (this.phase === 'NEGOTIATE_LEAD' && this.negotiate) {
       const humanEligible = this.negotiate.eligiblePlayerIds.filter((id) => !this.getPlayer(id)?.isBot);
+      // Rank eligible bots by hand strength so the strongest bot volunteers to lead
+      let bestBotId: string | null = null;
+      let bestBotScore = -Infinity;
+      for (const id of this.negotiate.eligiblePlayerIds) {
+        const p = this.getPlayer(id);
+        if (p?.isBot) {
+          const score = evaluateHandStructure(p.hand, this.currentHuiRank, this.config.enable33568).totalScore;
+          if (score > bestBotScore) {
+            bestBotScore = score;
+            bestBotId = id;
+          }
+        }
+      }
       for (const id of this.negotiate.eligiblePlayerIds) {
         const p = this.getPlayer(id);
         if (p?.isBot && this.negotiate.stances[id] === 'UNDECIDED') {
           if (humanEligible.length > 0) {
             this.handleNegotiateStance(id, 'YIELD');
           } else {
-            const firstBot = this.negotiate.eligiblePlayerIds[0];
-            this.handleNegotiateStance(id, id === firstBot ? 'WANT_LEAD' : 'YIELD');
+            this.handleNegotiateStance(id, id === bestBotId ? 'WANT_LEAD' : 'YIELD');
           }
+          return;
+        }
+      }
+      return;
+    }
+
+    // Active bot/autoplay 点/岔 during intercept windows
+    if (
+      this.phase === 'PLAYING' &&
+      (this.playSubPhase === 'INTERCEPT_WINDOW' || this.playSubPhase === 'INTERCEPT_CHAIN') &&
+      this.lastPlay &&
+      !this.interceptClosed
+    ) {
+      const playerInfos: AiPlayerInfo[] = this.players.map((pl) => ({
+        id: pl.id,
+        seat: pl.seat,
+        team: pl.team,
+        handCount: pl.hand.length,
+      }));
+      for (const p of this.players) {
+        if ((!p.isBot && !p.autoPlay) || p.id === this.lastPlay.playerId || p.hand.length === 0) continue;
+        const interceptIds = chooseSmartIntercept({
+          me: playerInfos[p.seat],
+          hand: p.hand,
+          players: playerInfos,
+          isTeamMode: this.config.mode === 'TEAM',
+          huiRank: this.currentHuiRank,
+          enable33568: this.config.enable33568,
+          lastPlay: { playerId: this.lastPlay.playerId, combo: this.lastPlay.combo },
+          inInterceptChain: this.playSubPhase === 'INTERCEPT_CHAIN',
+        });
+        if (interceptIds) {
+          this.handleIntercept(p.id, this.lastPlay.playSeq, interceptIds);
           return;
         }
       }
@@ -1277,26 +1328,33 @@ export class GameRoom {
       const p = this.getPlayer(this.currentTurnPlayerId);
       if (!p || (!p.isBot && !p.autoPlay)) return;
 
-      const target = this.lastPlay ? this.lastPlay.combo : null;
-      const hints = findHints(p.hand, target, this.currentHuiRank, this.config.enable33568);
-      if (!target) {
-        if (hints.length > 0) {
-          this.handlePlayCards(p.id, hints[0].map((c) => c.id));
-        } else {
-          const min = getMinSingleCard(p.hand, this.currentHuiRank);
-          if (min) this.handlePlayCards(p.id, [min.id]);
-        }
-      } else if (hints.length > 0) {
-        // Simple AI: beat with cheapest available combo (avoid wasting bombs on small singles unless few cards left)
-        const chosen = hints[0];
-        const combo = evaluateCombo(chosen, this.currentHuiRank, this.config.enable33568);
-        if (combo && combo.tier <= 3 && target.tier === 4 && p.hand.length > 6 && Math.random() < 0.65) {
-          this.handlePass(p.id);
-        } else {
-          this.handlePlayCards(p.id, chosen.map((c) => c.id));
-        }
-      } else {
+      const playerInfos: AiPlayerInfo[] = this.players.map((pl) => ({
+        id: pl.id,
+        seat: pl.seat,
+        team: pl.team,
+        handCount: pl.hand.length,
+      }));
+
+      const chosenIds = chooseSmartPlay({
+        me: playerInfos[p.seat],
+        hand: p.hand,
+        players: playerInfos,
+        isTeamMode: this.config.mode === 'TEAM',
+        huiRank: this.currentHuiRank,
+        enable33568: this.config.enable33568,
+        lastPlay: this.lastPlay
+          ? { playerId: this.lastPlay.playerId, combo: this.lastPlay.combo }
+          : null,
+        inInterceptChain: false,
+      });
+
+      if (chosenIds && chosenIds.length > 0) {
+        this.handlePlayCards(p.id, chosenIds);
+      } else if (this.lastPlay && this.lastPlay.playerId !== p.id) {
         this.handlePass(p.id);
+      } else {
+        const min = getMinSingleCard(p.hand, this.currentHuiRank);
+        if (min) this.handlePlayCards(p.id, [min.id]);
       }
     }
   }
