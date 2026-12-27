@@ -4,11 +4,13 @@ interface CardViewProps {
   card: Card;
   huiRank?: Rank | null;
   selected?: boolean;
+  dragging?: boolean;
   /** 'hand' = large Happy Landlord hand card, 'table' = medium played card, 'compact' = modal card */
   size?: 'hand' | 'table' | 'compact';
   /** Legacy alias for compact */
   compact?: boolean;
   onClick?: () => void;
+  onPointerDown?: (e: React.PointerEvent<HTMLButtonElement>) => void;
   style?: React.CSSProperties;
 }
 
@@ -24,9 +26,11 @@ export function CardView({
   card,
   huiRank,
   selected = false,
+  dragging = false,
   size,
   compact = false,
   onClick,
+  onPointerDown,
   style,
 }: CardViewProps) {
   const resolvedSize = size ?? (compact ? 'compact' : 'hand');
@@ -72,14 +76,18 @@ export function CardView({
   return (
     <button
       type="button"
+      data-card-id={card.id}
       onClick={onClick}
+      onPointerDown={onPointerDown}
       style={style}
       className={[
         'relative bg-gradient-to-b from-white to-slate-50 shadow-[0_3px_10px_rgba(0,0,0,0.45)] border transition-transform duration-150 flex flex-col justify-between text-left shrink-0 select-none',
         sizeClasses,
-        selected
-          ? '-translate-y-5 sm:-translate-y-6 ring-2 ring-amber-400 border-amber-400 shadow-[0_10px_20px_rgba(0,0,0,0.55)] z-20'
-          : 'border-slate-300/90 hover:-translate-y-1',
+        dragging
+          ? '-translate-y-7 scale-105 ring-2 ring-cyan-300 border-cyan-300 shadow-[0_14px_28px_rgba(0,0,0,0.65)] z-30 opacity-95'
+          : selected
+            ? '-translate-y-5 sm:-translate-y-6 ring-2 ring-amber-400 border-amber-400 shadow-[0_10px_20px_rgba(0,0,0,0.55)] z-20'
+            : 'border-slate-300/90 hover:-translate-y-1',
         isHui ? 'ring-2 ring-amber-400 from-amber-50 to-amber-100/90 border-amber-400' : '',
         isRed ? 'text-rose-600' : 'text-slate-900',
       ].join(' ')}

@@ -221,6 +221,15 @@ export function TableView({ snapshot, send }: TableViewProps) {
   const [isPortraitMobile, setIsPortraitMobile] = useState(false);
   const [dismissRotateHint, setDismissRotateHint] = useState(false);
   const [groupSpecials, setGroupSpecials] = useState(true);
+  const [customOrder, setCustomOrder] = useState<string[] | null>(null);
+  const [draggingCardId, setDraggingCardId] = useState<string | null>(null);
+  const dragRef = useRef<{
+    cardId: string;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
   const [confirmEndGame, setConfirmEndGame] = useState(false);
   const [tablePile, setTablePile] = useState<ScatteredPlay[]>([]);
   const [voiceOn, setVoiceOn] = useState(() => isVoiceEnabled());
@@ -332,9 +341,10 @@ export function TableView({ snapshot, send }: TableViewProps) {
     [myHand, huiRank, config.enable33568]
   );
 
-  // Clear scattered table pile when starting a new round
+  // Clear scattered table pile and custom hand order when starting a new round
   useEffect(() => {
     setTablePile([]);
+    setCustomOrder(null);
   }, [snapshot.roundNumber]);
 
   // Accumulate each new play onto the messy table pile + play Mandarin female AI voice
@@ -373,6 +383,86 @@ export function TableView({ snapshot, send }: TableViewProps) {
     }
   }, [lastRoundSummary]);
 
+  // Keep customOrder synced with current hand (drop played cards, append newly gained cards)
+  const customOrderedHand = useMemo(() => {
+    if (!customOrder) return null;
+    const map = new Map(myHand.map((c) => [c.id, c]));
+    const ordered = customOrder.map((id) => map.get(id)).filter((c): c is NonNullable<typeof c> => Boolean(c));
+    const seen = new Set(ordered.map((c) => c.id));
+    for (const c of myHand) {
+      if (!seen.has(c.id)) ordered.push(c);
+    }
+    return ordered;
+  }, [customOrder, myHand]);
+
+  // Flat list of currently displayed card IDs (used to seed customOrder when user starts dragging)
+  const currentVisualIds = useMemo(() => {
+    if (customOrderedHand) return customOrderedHand.map((c) => c.id);
+    if (groupSpecials && groupedHand.groups.length > 0) {
+      return [...groupedHand.groups.flatMap((g) => g.cards.map((c) => c.id)), ...groupedHand.rest.map((c) => c.id)];
+    }
+    return myHand.map((c) => c.id);
+  }, [customOrderedHand, groupSpecials, groupedHand, myHand]);
+
+  // Unified mouse + touch drag-to-reorder handler
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      const dist = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
+      if (!drag.moved) {
+        if (dist < 12) return;
+        drag.moved = true;
+        suppressClickRef.current = true;
+        setDraggingCardId(drag.cardId);
+      }
+
+      const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-card-id]') as HTMLElement | null;
+      const targetId = el?.getAttribute('data-card-id');
+      if (!targetId || targetId === drag.cardId) return;
+
+      setCustomOrder((prev) => {
+        const base = prev ? [...prev] : [...currentVisualIds];
+        const fromIdx = base.indexOf(drag.cardId);
+        const toIdx = base.indexOf(targetId);
+        if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return prev ?? base;
+        base.splice(fromIdx, 1);
+        base.splice(toIdx, 0, drag.cardId);
+        return base;
+      });
+    };
+
+    const onPointerUp = () => {
+      if (!dragRef.current) return;
+      const wasMoved = dragRef.current.moved;
+      dragRef.current = null;
+      setDraggingCardId(null);
+      if (wasMoved) {
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 60);
+      }
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+    };
+  }, [currentVisualIds]);
+
+  const startCardDrag = (cardId: string, e: React.PointerEvent<HTMLButtonElement>) => {
+    dragRef.current = {
+      cardId,
+      startX: e.clientX,
+      startY: e.clientY,
+      moved: false,
+    };
+  };
+
   const toggleGroupSelect = (cardIds: string[]) => {
     setSelectedIds((prev) => {
       const allSelected = cardIds.every((id) => prev.includes(id));
@@ -386,6 +476,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
   };
 
   const toggleSelect = (id: string) => {
+    if (suppressClickRef.current) return;
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
@@ -465,15 +556,24 @@ export function TableView({ snapshot, send }: TableViewProps) {
           </button>
           <button
             type="button"
-            onClick={() => setGroupSpecials((v) => !v)}
+            onClick={() => {
+              if (customOrder) {
+                setCustomOrder(null);
+                setGroupSpecials(true);
+              } else {
+                setGroupSpecials((v) => !v);
+              }
+            }}
             className={[
               'px-2.5 py-1 rounded-lg text-[11px] font-bold border',
-              groupSpecials
-                ? 'bg-purple-500/85 text-white border-purple-300'
-                : 'bg-emerald-900/80 text-emerald-100 border-emerald-700',
+              customOrder
+                ? 'bg-cyan-500/85 text-slate-950 border-cyan-200'
+                : groupSpecials
+                  ? 'bg-purple-500/85 text-white border-purple-300'
+                  : 'bg-emerald-900/80 text-emerald-100 border-emerald-700',
             ].join(' ')}
           >
-            {groupSpecials ? '理牌: 优先组牌' : '理牌: 按点数'}
+            {customOrder ? '理牌: 自定义 ↺' : groupSpecials ? '理牌: 优先组牌' : '理牌: 按点数'}
           </button>
           <button
             type="button"
@@ -743,13 +843,30 @@ export function TableView({ snapshot, send }: TableViewProps) {
             </div>
           )}
 
-          {/* Large overlapping single-row hand (with optional 33568/414 auto-grouping) */}
+          {/* Large overlapping single-row hand (drag any card to reorder freely, or auto-group 33568/414/straights) */}
           <div className="flex-1 flex justify-center overflow-x-auto pt-7 pb-1 px-2">
-            {groupSpecials && groupedHand.groups.length > 0 ? (
+            {customOrderedHand ? (
+              <div className="flex items-end">
+                {customOrderedHand.map((card, idx) => (
+                  <CardView
+                    key={card.id}
+                    card={card}
+                    huiRank={huiRank}
+                    size="hand"
+                    selected={selectedIds.includes(card.id)}
+                    dragging={draggingCardId === card.id}
+                    onClick={() => toggleSelect(card.id)}
+                    onPointerDown={(e) => startCardDrag(card.id, e)}
+                    style={idx === 0 ? undefined : { marginLeft: `${handOverlapMargin}px` }}
+                  />
+                ))}
+              </div>
+            ) : groupSpecials && groupedHand.groups.length > 0 ? (
               <div className="flex items-end gap-3">
                 {groupedHand.groups.map((grp, gIdx) => {
                   const grpIds = grp.cards.map((c) => c.id);
                   const allSelected = grpIds.every((id) => selectedIds.includes(id));
+                  const isSuper = grp.kind === '33568' || grp.kind === '414';
                   return (
                     <div key={`${grp.kind}-${gIdx}`} className="relative flex items-end">
                       <button
@@ -759,12 +876,19 @@ export function TableView({ snapshot, send }: TableViewProps) {
                           'absolute -top-6 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap px-2 py-0.5 rounded-full text-[10px] font-black shadow border transition',
                           allSelected
                             ? 'bg-amber-400 text-emerald-950 border-amber-200'
-                            : 'bg-purple-600/90 text-white border-purple-300 hover:bg-purple-500',
+                            : isSuper
+                              ? 'bg-purple-600/90 text-white border-purple-300 hover:bg-purple-500'
+                              : 'bg-teal-600/90 text-white border-teal-300 hover:bg-teal-500',
                         ].join(' ')}
                       >
                         {grp.label}
                       </button>
-                      <div className="flex items-end rounded-xl ring-2 ring-purple-400/60 p-0.5 bg-purple-950/30">
+                      <div
+                        className={[
+                          'flex items-end rounded-xl ring-2 p-0.5',
+                          isSuper ? 'ring-purple-400/60 bg-purple-950/30' : 'ring-teal-400/60 bg-teal-950/30',
+                        ].join(' ')}
+                      >
                         {grp.cards.map((card, idx) => (
                           <CardView
                             key={card.id}
@@ -772,7 +896,9 @@ export function TableView({ snapshot, send }: TableViewProps) {
                             huiRank={huiRank}
                             size="hand"
                             selected={selectedIds.includes(card.id)}
+                            dragging={draggingCardId === card.id}
                             onClick={() => toggleSelect(card.id)}
+                            onPointerDown={(e) => startCardDrag(card.id, e)}
                             style={idx === 0 ? undefined : { marginLeft: `${Math.max(handOverlapMargin, -36)}px` }}
                           />
                         ))}
@@ -790,7 +916,9 @@ export function TableView({ snapshot, send }: TableViewProps) {
                         huiRank={huiRank}
                         size="hand"
                         selected={selectedIds.includes(card.id)}
+                        dragging={draggingCardId === card.id}
                         onClick={() => toggleSelect(card.id)}
+                        onPointerDown={(e) => startCardDrag(card.id, e)}
                         style={idx === 0 ? undefined : { marginLeft: `${handOverlapMargin}px` }}
                       />
                     ))}
@@ -806,7 +934,9 @@ export function TableView({ snapshot, send }: TableViewProps) {
                     huiRank={huiRank}
                     size="hand"
                     selected={selectedIds.includes(card.id)}
+                    dragging={draggingCardId === card.id}
                     onClick={() => toggleSelect(card.id)}
+                    onPointerDown={(e) => startCardDrag(card.id, e)}
                     style={idx === 0 ? undefined : { marginLeft: `${handOverlapMargin}px` }}
                   />
                 ))}
