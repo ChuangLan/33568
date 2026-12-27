@@ -292,7 +292,7 @@ export function checkIntercept(
 }
 
 export interface SpecialHandGroup {
-  kind: '33568' | '414';
+  kind: '33568' | '414' | 'DOUBLE_STRAIGHT' | 'STRAIGHT';
   label: string;
   colorGrade: number;
   cards: Card[];
@@ -329,7 +329,11 @@ function pickBestCombination(pools: Card[][]): { cards: Card[]; grade: number } 
 }
 
 /**
- * Auto-groups hand prioritizing highest-grade 33568 and 414 combos first,
+ * Auto-groups hand prioritizing:
+ * 1. 33568 (highest color grade)
+ * 2. 414 (highest color grade)
+ * 3. Double straights (3+ consecutive pairs, 3..K, including 会儿 by natural rank; avoids breaking 4+ bombs)
+ * 4. Single straights (5+ consecutive singles, 3..K, including 会儿 by natural rank; avoids breaking 4+ bombs)
  * followed by remaining cards sorted normally.
  */
 export function groupHandWithSpecials(
@@ -364,6 +368,70 @@ export function groupHandWithSpecials(
     const used = new Set(best.cards.map((c) => c.id));
     remaining = remaining.filter((c) => !used.has(c.id));
     groups.push({ kind: '414', label: '🔥414', colorGrade: best.grade, cards: best.cards });
+  }
+
+  // Extract double straights (3+ consecutive pairs, natural ranks 3..K, including 会儿)
+  while (true) {
+    const byRank = new Map<number, Card[]>();
+    for (const c of remaining) {
+      if (c.rank >= 3 && c.rank <= 13) {
+        const list = byRank.get(c.rank) ?? [];
+        list.push(c);
+        byRank.set(c.rank, list);
+      }
+    }
+    let bestRun: number[] = [];
+    let curRun: number[] = [];
+    for (let r = 3; r <= 13; r++) {
+      const list = byRank.get(r);
+      // Do not break 4+ bombs when auto-grouping
+      if (list && list.length >= 2 && list.length < 4) {
+        curRun.push(r);
+        if (curRun.length > bestRun.length) bestRun = [...curRun];
+      } else {
+        curRun = [];
+      }
+    }
+    if (bestRun.length < 3) break;
+    const picked: Card[] = [];
+    for (const r of bestRun) {
+      const list = byRank.get(r)!;
+      picked.push(list[0], list[1]);
+    }
+    const used = new Set(picked.map((c) => c.id));
+    remaining = remaining.filter((c) => !used.has(c.id));
+    groups.push({ kind: 'DOUBLE_STRAIGHT', label: '⚡连对', colorGrade: 0, cards: picked });
+  }
+
+  // Extract single straights (5+ consecutive ranks, natural ranks 3..K, including 会儿)
+  while (true) {
+    const byRank = new Map<number, Card[]>();
+    for (const c of remaining) {
+      if (c.rank >= 3 && c.rank <= 13) {
+        const list = byRank.get(c.rank) ?? [];
+        list.push(c);
+        byRank.set(c.rank, list);
+      }
+    }
+    let bestRun: number[] = [];
+    let curRun: number[] = [];
+    for (let r = 3; r <= 13; r++) {
+      const list = byRank.get(r);
+      if (list && list.length >= 1 && list.length < 4) {
+        curRun.push(r);
+        if (curRun.length > bestRun.length) bestRun = [...curRun];
+      } else {
+        curRun = [];
+      }
+    }
+    if (bestRun.length < 5) break;
+    const picked: Card[] = [];
+    for (const r of bestRun) {
+      picked.push(byRank.get(r)![0]);
+    }
+    const used = new Set(picked.map((c) => c.id));
+    remaining = remaining.filter((c) => !used.has(c.id));
+    groups.push({ kind: 'STRAIGHT', label: '〰顺子', colorGrade: 0, cards: picked });
   }
 
   return { groups, rest: sortHand(remaining, huiRank) };

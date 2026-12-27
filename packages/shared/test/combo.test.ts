@@ -224,4 +224,22 @@ describe('Special hand auto-grouping (33568 / 414)', () => {
     expect(groups[1].colorGrade).toBe(3); // pure red (picked red A over black A)!
     expect(rest).toHaveLength(2); // remaining black A and 2C
   });
+
+  it('places 会儿 into straights and double straights when auto-grouping', () => {
+    const hui: Rank = 3;
+    const hand = [
+      card(3, 'H'),
+      card(4, 'S'),
+      card(5, 'D'),
+      card(6, 'C'),
+      card(7, 'H'),
+      card(15, 'S'),
+    ];
+    const { groups, rest } = groupHandWithSpecials(hand, hui, true);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].kind).toBe('STRAIGHT');
+    expect(groups[0].cards.map((c) => c.rank)).toEqual([3, 4, 5, 6, 7]);
+    expect(rest).toHaveLength(1);
+    expect(rest[0].rank).toBe(15);
+  });
 });
