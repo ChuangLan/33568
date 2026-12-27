@@ -449,7 +449,7 @@ export class GameRoom {
           antiTributePlayerId: giver.id,
           antiTributeCards: jokers,
         };
-        this.pushAnnouncement(`${giver.name} 亮出王牌抗贡成功！直接由头游先出牌`);
+        this.pushAnnouncement(`${giver.name} 亮出王牌抗贡成功！直接由大贡先出牌`);
         this.enterPlaying(defaultLeaderId);
         return;
       }
@@ -576,7 +576,7 @@ export class GameRoom {
 
   private enterTributeReturn(): void {
     this.phase = 'TRIBUTE_RETURN';
-    this.pushAnnouncement('头游队取贡完成，请各还一张任意手牌');
+    this.pushAnnouncement('大贡队取贡完成，请各还一张任意手牌');
     this.startPhaseTimeout(this.config.turnTimeoutSec || 30, () => this.autoCompleteTributeReturn());
     this.broadcast();
     this.scheduleBotOrAutoAction();
@@ -1156,7 +1156,7 @@ export class GameRoom {
     } else if (caughtPlayers.length > 0) {
       headline = `${teamLabel} 抓住 ${caughtPlayers.length} 人${res.levelDelta > 0 ? `，升至 ${formatRank(this.teamProgress.levels[firstFinisherTeam])}` : '（关卡未全抓，不升级）'}`;
     } else {
-      headline = `对方先出完，${teamLabel} 保住头游优先权（本场无人被抓，不升级）`;
+      headline = `对方先出完，${teamLabel} 保住大贡优先权（本场无人被抓，不升级）`;
     }
 
     this.lastRoundSummary = {

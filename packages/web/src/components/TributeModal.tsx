@@ -43,7 +43,7 @@ export function TributeModal({ snapshot, send }: TributeModalProps) {
         <div className="text-center">
           <div className="text-base font-extrabold text-amber-300">
             {phase === 'TRIBUTE_GIVE' && '上贡阶段'}
-            {phase === 'TRIBUTE_PICK' && '头游队取贡'}
+            {phase === 'TRIBUTE_PICK' && '大贡队取贡'}
             {phase === 'TRIBUTE_RETURN' && '还贡阶段'}
             {phase === 'TRIBUTE_RETURN_PICK' && '上贡方取还贡'}
           </div>
