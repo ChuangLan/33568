@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+import { unlockAudio } from './audio/voicePlayer';
 import { HomeView } from './components/HomeView';
 import { LobbyView } from './components/LobbyView';
 import { TableView } from './components/TableView';
@@ -5,6 +7,12 @@ import { useGameClient } from './net/useGameClient';
 
 export function App() {
   const { connected, snapshot, error, send, clearSession } = useGameClient();
+
+  useEffect(() => {
+    const handler = () => unlockAudio();
+    window.addEventListener('pointerdown', handler, { once: true });
+    return () => window.removeEventListener('pointerdown', handler);
+  }, []);
 
   return (
     <div className="h-full w-full relative">

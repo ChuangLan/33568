@@ -9,7 +9,13 @@ import {
   RoomSnapshot,
   TablePlay,
 } from '@poker33568/shared';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  isVoiceEnabled,
+  playVoiceForTablePlay,
+  playVoiceKey,
+  setVoiceEnabled,
+} from '../audio/voicePlayer';
 import { CardView } from './CardView';
 import { NegotiateModal } from './NegotiateModal';
 import { TributeModal } from './TributeModal';
@@ -217,6 +223,10 @@ export function TableView({ snapshot, send }: TableViewProps) {
   const [groupSpecials, setGroupSpecials] = useState(true);
   const [confirmEndGame, setConfirmEndGame] = useState(false);
   const [tablePile, setTablePile] = useState<ScatteredPlay[]>([]);
+  const [voiceOn, setVoiceOn] = useState(() => isVoiceEnabled());
+  const lastSpokenSeqRef = useRef<number>(0);
+  const lastPassedCountRef = useRef<number>(0);
+  const lastGouHuiLaiRoundRef = useRef<number>(0);
 
   const {
     players,
@@ -327,9 +337,13 @@ export function TableView({ snapshot, send }: TableViewProps) {
     setTablePile([]);
   }, [snapshot.roundNumber]);
 
-  // Accumulate each new play onto the messy table pile (new plays stack on top of older ones)
+  // Accumulate each new play onto the messy table pile + play Mandarin female AI voice
   useEffect(() => {
     if (!lastPlay) return;
+    if (lastPlay.playSeq !== lastSpokenSeqRef.current) {
+      lastSpokenSeqRef.current = lastPlay.playSeq;
+      playVoiceForTablePlay(lastPlay);
+    }
     setTablePile((prev) => {
       if (prev.some((item) => item.play.playSeq === lastPlay.playSeq)) return prev;
       const anchor = anchorByPlayerId.get(lastPlay.playerId) ?? 'top';
@@ -338,6 +352,26 @@ export function TableView({ snapshot, send }: TableViewProps) {
       return next.length > 22 ? next.slice(next.length - 22) : next;
     });
   }, [lastPlay, anchorByPlayerId]);
+
+  // Speak "不出" when a new player passes
+  useEffect(() => {
+    const count = snapshot.passedPlayerIds.length;
+    if (count > lastPassedCountRef.current) {
+      playVoiceKey('pass');
+    }
+    lastPassedCountRef.current = count;
+  }, [snapshot.passedPlayerIds.length]);
+
+  // Speak "勾回来啦！" when 勾回来 succeeds
+  useEffect(() => {
+    if (
+      lastRoundSummary?.gouHuiLaiSucceeded &&
+      lastRoundSummary.roundNumber !== lastGouHuiLaiRoundRef.current
+    ) {
+      lastGouHuiLaiRoundRef.current = lastRoundSummary.roundNumber;
+      playVoiceKey('gouhuilai');
+    }
+  }, [lastRoundSummary]);
 
   const toggleGroupSelect = (cardIds: string[]) => {
     setSelectedIds((prev) => {
@@ -413,6 +447,22 @@ export function TableView({ snapshot, send }: TableViewProps) {
               {snapshot.announcements[snapshot.announcements.length - 1]}
             </span>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              const next = !voiceOn;
+              setVoiceOn(next);
+              setVoiceEnabled(next);
+            }}
+            className={[
+              'px-2.5 py-1 rounded-lg text-[11px] font-bold border',
+              voiceOn
+                ? 'bg-emerald-700/90 text-white border-emerald-400'
+                : 'bg-slate-800/80 text-slate-300 border-slate-600',
+            ].join(' ')}
+          >
+            {voiceOn ? '🔊 语音' : '🔇 静音'}
+          </button>
           <button
             type="button"
             onClick={() => setGroupSpecials((v) => !v)}
