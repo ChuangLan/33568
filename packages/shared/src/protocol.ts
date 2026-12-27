@@ -2,6 +2,7 @@ import { NegotiateStance, RoomConfig, RoomSnapshot } from './types';
 
 export type ClientMessage =
   | { type: 'PING' }
+  | { type: 'SYNC' }
   | { type: 'CREATE_ROOM'; playerName: string; config?: Partial<RoomConfig> }
   | { type: 'JOIN_ROOM'; roomId: string; playerName: string }
   | { type: 'RECONNECT'; roomId: string; playerToken: string }

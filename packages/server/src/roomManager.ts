@@ -80,6 +80,9 @@ export class RoomManager {
 
       const pid = session.playerId;
       switch (msg.type) {
+        case 'SYNC':
+          this.send(ws, { type: 'SNAPSHOT', snapshot: room.projectForPlayer(pid) });
+          break;
         case 'UPDATE_CONFIG':
           room.updateConfig(pid, msg.config);
           break;

@@ -14,6 +14,12 @@ export function App() {
         </div>
       )}
 
+      {snapshot && !connected && (
+        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-50 px-4 py-1.5 rounded-full bg-amber-500 text-emerald-950 text-xs font-extrabold shadow-xl">
+          🟡 网络已断开，正在自动重连…
+        </div>
+      )}
+
       {!snapshot ? (
         <HomeView connected={connected} send={send} />
       ) : snapshot.phase === 'LOBBY' ? (

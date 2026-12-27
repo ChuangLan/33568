@@ -818,7 +818,19 @@ export class GameRoom {
     this.phaseTimer = setTimeout(() => {
       this.phaseTimer = null;
       this.deadlineAt = null;
-      cb();
+      try {
+        cb();
+      } catch (err) {
+        console.error(`[GameRoom ${this.roomId}] phaseTimer error:`, err);
+        // Defensive recovery if intercept window callback ever fails
+        if (this.phase === 'PLAYING' && this.playSubPhase === 'INTERCEPT_WINDOW') {
+          this.playSubPhase = 'TURN_NORMAL';
+          this.extendNotice = false;
+          this.scheduleTurnTimer();
+          this.broadcast();
+          this.scheduleBotOrAutoAction();
+        }
+      }
     }, ms);
   }
 
@@ -1184,7 +1196,11 @@ export class GameRoom {
 
     this.botTimer = setTimeout(() => {
       this.botTimer = null;
-      this.runBotStep();
+      try {
+        this.runBotStep();
+      } catch (err) {
+        console.error(`[GameRoom ${this.roomId}] botTimer error:`, err);
+      }
     }, this.botDelayMs);
   }
 

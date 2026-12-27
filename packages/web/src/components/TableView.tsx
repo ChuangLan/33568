@@ -254,12 +254,20 @@ export function TableView({ snapshot, send }: TableViewProps) {
     setHintIndex(0);
   }, [myHand]);
 
-  // Countdown ticker
+  // Countdown ticker + self-healing SYNC if deadline is overdue by > 1.5s
   useEffect(() => {
     if (!deadlineAt) return;
-    const id = window.setInterval(() => setNow(Date.now()), 200);
+    let synced = false;
+    const id = window.setInterval(() => {
+      const t = Date.now();
+      setNow(t);
+      if (!synced && t - deadlineAt > 1500) {
+        synced = true;
+        send({ type: 'SYNC' });
+      }
+    }, 200);
     return () => window.clearInterval(id);
-  }, [deadlineAt]);
+  }, [deadlineAt, send]);
 
   const remainSec = deadlineAt ? Math.max(0, Math.ceil((deadlineAt - now) / 1000)) : null;
 

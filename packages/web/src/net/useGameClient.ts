@@ -75,8 +75,13 @@ export function useGameClient() {
             setSnapshot(msg.snapshot);
           } else if (msg.type === 'ERROR') {
             setError(msg.message);
-            if (msg.message.includes('已失效') || msg.message.includes('无效的重连凭证')) {
+            if (
+              msg.message.includes('已失效') ||
+              msg.message.includes('无效的重连凭证') ||
+              msg.message.includes('房间不存在')
+            ) {
               localStorage.removeItem(STORAGE_KEY);
+              setSnapshot(null);
             }
           }
         } catch {
