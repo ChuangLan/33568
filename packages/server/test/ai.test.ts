@@ -97,4 +97,23 @@ describe('Smart 33568 AI', () => {
     expect(structured.turns).toBeLessThan(scattered.turns);
     expect(structured.totalScore).toBeGreaterThan(scattered.totalScore);
   });
+
+  it('never splits formed 414 into pair 44 when leading in autoplay/AI mode', () => {
+    const hand = [c(4, 'H'), c(4, 'D'), c(14, 'H'), c(8, 'S'), c(10, 'C')];
+    const decision = chooseSmartPlay({
+      me: fourPlayers[0],
+      hand,
+      players: fourPlayers,
+      isTeamMode: true,
+      huiRank: 3,
+      enable33568: true,
+      lastPlay: null,
+      inInterceptChain: false,
+    });
+    expect(decision).not.toBeNull();
+    const playedRanks = decision!.map((id) => hand.find((x) => x.id === id)!.rank).sort((a, b) => a - b);
+    expect(playedRanks).not.toEqual([4, 4]);
+    expect(playedRanks).not.toEqual([4]);
+    expect(playedRanks).not.toEqual([14]);
+  });
 });

@@ -7,6 +7,7 @@ import {
   groupHandWithSpecials,
   isInterceptableCombo,
 } from '../src/combo';
+import { findHints } from '../src/hint';
 import { Card, Rank, Suit } from '../src/types';
 
 let seq = 0;
@@ -279,5 +280,31 @@ describe('Special hand auto-grouping (33568 / 414)', () => {
     expect(groups[0].cards.map((c) => c.rank)).toEqual([3, 4, 5, 6, 7]);
     expect(rest).toHaveLength(1);
     expect(rest[0].rank).toBe(15);
+  });
+
+  it('never suggests splitting formed 414 or 33568 in findHints (lead or follow)', () => {
+    const hand = [
+      card(4, 'H'),
+      card(4, 'D'),
+      card(14, 'H'), // forms 414!
+      card(7, 'C'),
+      card(9, 'S'),
+    ];
+
+    // Leading hints: should suggest 7, 9, and intact 414 — NEVER pair 44 or single 4/A!
+    const leadHints = findHints(hand, null, null, true);
+    for (const h of leadHints) {
+      const ranks = h.map((c) => c.rank).sort((a, b) => a - b);
+      expect(ranks).not.toEqual([4, 4]);
+      expect(ranks).not.toEqual([4]);
+      expect(ranks).not.toEqual([14]);
+    }
+    expect(leadHints.some((h) => h.length === 3)).toBe(true); // intact 414 included
+
+    // Following pair 33: should NOT split 414 into pair 44, should suggest intact 414 instead!
+    const pair3 = evaluateCombo([card(3, 'H'), card(3, 'S')], null)!;
+    const followHints = findHints(hand, pair3, null, true);
+    expect(followHints).toHaveLength(1);
+    expect(followHints[0]).toHaveLength(3); // intact 414!
   });
 });

@@ -1,4 +1,11 @@
-import { canBeat, evaluateCombo, getEffectiveRankPower, isInterceptableCombo, isJoker } from './combo';
+import {
+  canBeat,
+  evaluateCombo,
+  getEffectiveRankPower,
+  groupHandWithSpecials,
+  isInterceptableCombo,
+  isJoker,
+} from './combo';
 import { Card, Combo, DeckMode, Rank } from './types';
 
 function groupByRank(hand: Card[]): Map<Rank, Card[]> {
@@ -73,8 +80,56 @@ export function findPlayableIntercepts(
 }
 
 /**
+ * Identifies all already-formed bomb/super-bomb combos in `hand`:
+ * - 33568 (if enabled)
+ * - 414
+ * - Joker bombs (2+ jokers)
+ * - Triple bombs (3 same rank) & Quad+ bombs (4..8 same rank)
+ * Returns the intact bomb combos and the set of card IDs protected from being split.
+ */
+export function extractFormedBombs(
+  hand: Card[],
+  huiRank: Rank | null,
+  enable33568 = true
+): { formedBombs: Card[][]; protectedIds: Set<string>; freeCards: Card[] } {
+  const protectedIds = new Set<string>();
+  const formedBombs: Card[][] = [];
+
+  // 1. Protect 33568 and 414 first
+  const { groups } = groupHandWithSpecials(hand, huiRank, enable33568);
+  for (const g of groups) {
+    if (g.kind === '33568' || g.kind === '414') {
+      formedBombs.push(g.cards);
+      for (const c of g.cards) protectedIds.add(c.id);
+    }
+  }
+
+  const remaining = hand.filter((c) => !protectedIds.has(c.id));
+
+  // 2. Protect Joker bombs (2+ jokers)
+  const jokers = remaining.filter((c) => isJoker(c.rank));
+  if (jokers.length >= 2) {
+    formedBombs.push(jokers);
+    for (const j of jokers) protectedIds.add(j.id);
+  }
+
+  // 3. Protect Triple bombs (3 same rank) and Quad+ bombs (4..8 same rank)
+  const byRank = groupByRank(remaining.filter((c) => !isJoker(c.rank)));
+  for (const cards of byRank.values()) {
+    if (cards.length >= 3) {
+      formedBombs.push(cards);
+      for (const c of cards) protectedIds.add(c.id);
+    }
+  }
+
+  const freeCards = hand.filter((c) => !protectedIds.has(c.id));
+  return { formedBombs, protectedIds, freeCards };
+}
+
+/**
  * Generates candidate legal plays to beat `target` (or lead if target is null),
  * ordered roughly from cheapest to strongest.
+ * NEVER suggests splitting already-formed bombs (33568, 414, triple/quad+ bombs, joker bombs).
  */
 export function findHints(
   hand: Card[],
@@ -83,20 +138,37 @@ export function findHints(
   enable33568 = true
 ): Card[][] {
   if (hand.length === 0) return [];
-  const byRank = groupByRank(hand);
-  const sortedRanks = [...byRank.keys()].sort(
+
+  const { formedBombs, freeCards } = extractFormedBombs(hand, huiRank, enable33568);
+  const freeByRank = groupByRank(freeCards);
+  const sortedFreeRanks = [...freeByRank.keys()].sort(
     (a, b) => getEffectiveRankPower(a, huiRank) - getEffectiveRankPower(b, huiRank)
   );
 
-  // Leading: suggest smallest single, pair, triple, straight, double straight
+  // Leading: suggest free non-bomb plays first, then intact formed bombs (never split bombs!)
   if (!target) {
     const leads: Card[][] = [];
-    for (const r of sortedRanks) {
-      const group = byRank.get(r)!;
+    for (const r of sortedFreeRanks) {
+      const group = freeByRank.get(r)!;
       if (group.length === 1) leads.push([group[0]]);
       else if (group.length === 2 && !isJoker(r)) leads.push(group.slice(0, 2));
-      else if (group.length === 3 && !isJoker(r)) leads.push(group.slice(0, 3));
     }
+
+    // Also include intact formed bombs (cheapest first: triple -> quad+ -> joker -> 414 -> 33568)
+    const evaluatedBombs = formedBombs
+      .map((cards) => ({ cards, combo: evaluateCombo(cards, huiRank, enable33568) }))
+      .filter((x): x is { cards: Card[]; combo: Combo } => x.combo !== null)
+      .sort(
+        (a, b) =>
+          b.combo.tier - a.combo.tier ||
+          a.combo.length - b.combo.length ||
+          a.combo.primaryRank - b.combo.primaryRank
+      );
+
+    for (const b of evaluatedBombs) {
+      leads.push(b.cards);
+    }
+
     if (leads.length === 0) {
       const min = getMinSingleCard(hand, huiRank);
       if (min) leads.push([min]);
@@ -106,13 +178,13 @@ export function findHints(
 
   const results: Card[][] = [];
 
-  // 1. Same-tier normal beats
+  // 1. Same-tier normal beats — ONLY from freeCards (never split formed bombs!)
   if (target.tier === 4) {
     if (target.type === 'SINGLE' || target.type === 'PAIR') {
       const need = target.type === 'SINGLE' ? 1 : 2;
-      for (const r of sortedRanks) {
+      for (const r of sortedFreeRanks) {
         if (need > 1 && isJoker(r)) continue;
-        const group = byRank.get(r)!;
+        const group = freeByRank.get(r)!;
         if (group.length >= need) {
           const cards = group.slice(0, need);
           const combo = evaluateCombo(cards, huiRank, enable33568);
@@ -129,7 +201,7 @@ export function findHints(
         const cards: Card[] = [];
         let ok = true;
         for (let r = start; r < start + len; r++) {
-          const g = byRank.get(r as Rank);
+          const g = freeByRank.get(r as Rank);
           if (!g || g.length < 1) {
             ok = false;
             break;
@@ -138,16 +210,16 @@ export function findHints(
         }
         if (ok) results.push(cards);
       }
-      // Also any double straight beats a single straight (3..A)
+      // Any double straight beats a single straight (3..A, using freeCards)
       for (let start = 3; start <= 12; start++) {
         const cards: Card[] = [];
         for (let r = start; r <= 14; r++) {
-          const g = byRank.get(r as Rank);
+          const g = freeByRank.get(r as Rank);
           if (!g || g.length < 2) break;
           cards.push(g[0], g[1]);
           if (cards.length >= 6) {
             results.push([...cards]);
-            break; // shortest double straight from this start
+            break;
           }
         }
       }
@@ -159,7 +231,7 @@ export function findHints(
         const cards: Card[] = [];
         let ok = true;
         for (let r = start; r < start + pairCount; r++) {
-          const g = byRank.get(r as Rank);
+          const g = freeByRank.get(r as Rank);
           if (!g || g.length < 2) {
             ok = false;
             break;
@@ -171,64 +243,19 @@ export function findHints(
     }
   }
 
-  // 2. Triple bombs (三条炸), Regular bombs (4..8) & Joker bombs
-  const bombs: { combo: Combo; cards: Card[] }[] = [];
-  for (const r of sortedRanks) {
-    if (isJoker(r)) continue;
-    const g = byRank.get(r)!;
-    for (let cnt = 3; cnt <= g.length; cnt++) {
-      const cards = g.slice(0, cnt);
-      const combo = evaluateCombo(cards, huiRank, enable33568);
-      if (combo && canBeat(combo, target)) {
-        bombs.push({ combo, cards });
-      }
-    }
-  }
-  const jokers = hand.filter((c) => isJoker(c.rank));
-  if (jokers.length >= 2) {
-    const smalls = jokers.filter((c) => c.rank === 16);
-    const bigs = jokers.filter((c) => c.rank === 17);
-    const jokerCombos: Card[][] = [];
-    if (smalls.length >= 2) jokerCombos.push(smalls.slice(0, 2));
-    if (smalls.length >= 1 && bigs.length >= 1) jokerCombos.push([smalls[0], bigs[0]]);
-    if (bigs.length >= 2) jokerCombos.push(bigs.slice(0, 2));
-    if (smalls.length >= 2 && bigs.length >= 1) jokerCombos.push([smalls[0], smalls[1], bigs[0]]);
-    if (smalls.length >= 1 && bigs.length >= 2) jokerCombos.push([smalls[0], bigs[0], bigs[1]]);
-    if (smalls.length >= 2 && bigs.length >= 2) jokerCombos.push([...smalls.slice(0, 2), ...bigs.slice(0, 2)]);
-    for (const jc of jokerCombos) {
-      const combo = evaluateCombo(jc, huiRank, enable33568);
-      if (combo && canBeat(combo, target)) {
-        bombs.push({ combo, cards: jc });
-      }
-    }
-  }
-  bombs.sort((a, b) => a.combo.length - b.combo.length || a.combo.primaryRank - b.combo.primaryRank);
-  for (const b of bombs) results.push(b.cards);
+  // 2. Intact formed bombs that beat `target` (sorted cheapest -> strongest: triple -> quad+ -> joker -> 414 -> 33568)
+  const beatingBombs = formedBombs
+    .map((cards) => ({ cards, combo: evaluateCombo(cards, huiRank, enable33568) }))
+    .filter((x): x is { cards: Card[]; combo: Combo } => x.combo !== null && canBeat(x.combo, target))
+    .sort(
+      (a, b) =>
+        b.combo.tier - a.combo.tier ||
+        a.combo.length - b.combo.length ||
+        a.combo.primaryRank - b.combo.primaryRank
+    );
 
-  // 3. 四幺四 (4, 4, A)
-  const fours = byRank.get(4) ?? [];
-  const aces = byRank.get(14) ?? [];
-  if (fours.length >= 2 && aces.length >= 1) {
-    const c414 = [fours[0], fours[1], aces[0]];
-    const combo = evaluateCombo(c414, huiRank, enable33568);
-    if (combo && canBeat(combo, target)) {
-      results.push(c414);
-    }
-  }
-
-  // 4. 三三五六八 (3, 3, 5, 6, 8)
-  if (enable33568) {
-    const r3 = byRank.get(3) ?? [];
-    const r5 = byRank.get(5) ?? [];
-    const r6 = byRank.get(6) ?? [];
-    const r8 = byRank.get(8) ?? [];
-    if (r3.length >= 2 && r5.length >= 1 && r6.length >= 1 && r8.length >= 1) {
-      const c33568 = [r3[0], r3[1], r5[0], r6[0], r8[0]];
-      const combo = evaluateCombo(c33568, huiRank, enable33568);
-      if (combo && canBeat(combo, target)) {
-        results.push(c33568);
-      }
-    }
+  for (const b of beatingBombs) {
+    results.push(b.cards);
   }
 
   return results;

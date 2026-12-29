@@ -3,6 +3,7 @@ import {
   Card,
   Combo,
   evaluateCombo,
+  extractFormedBombs,
   findHints,
   findPlayableIntercepts,
   getEffectiveRankPower,
@@ -181,13 +182,19 @@ function buildLeadCandidates(hand: Card[], huiRank: Rank | null, enable33568: bo
   // 1. Whole hand as 1 combo (instant win!)
   pushIfValid(hand);
 
-  // 2. Decomposed special/straight groups
-  const { groups, rest } = groupHandWithSpecials(hand, huiRank, enable33568);
+  // 2. Protect already-formed bombs (33568, 414, triple/quad+ bombs, joker bombs): NEVER split them on lead!
+  const { formedBombs, freeCards } = extractFormedBombs(hand, huiRank, enable33568);
+  for (const b of formedBombs) {
+    pushIfValid(b);
+  }
+
+  // 3. Decomposed straights & double straights from freeCards only
+  const { groups, rest } = groupHandWithSpecials(freeCards, huiRank, enable33568);
   for (const g of groups) {
     pushIfValid(g.cards);
   }
 
-  // 3. Remaining rank groups (exact group size, plus single fallback)
+  // 4. Remaining non-bomb rank groups (exact pair or single)
   const byRank = new Map<Rank, Card[]>();
   const jokers: Card[] = [];
   for (const c of rest) {
@@ -202,9 +209,7 @@ function buildLeadCandidates(hand: Card[], huiRank: Rank | null, enable33568: bo
   for (const cards of byRank.values()) {
     pushIfValid(cards);
     if (cards.length > 1) pushIfValid([cards[0]]);
-    if (cards.length === 3) pushIfValid(cards.slice(0, 2));
   }
-  if (jokers.length >= 2) pushIfValid(jokers);
   for (const j of jokers) pushIfValid([j]);
 
   // Fallback if somehow empty
@@ -406,6 +411,12 @@ export function chooseSmartIntercept(ctx: AiTurnContext): string[] | null {
   // Always intercept if it finishes our hand immediately!
   if (chosen.length === hand.length) {
     return chosen.map((c) => c.id);
+  }
+
+  // Never split already-formed bombs (414, 33568, triple/quad+ bombs, joker bombs) for an intercept
+  const { protectedIds } = extractFormedBombs(hand, huiRank, enable33568);
+  if (chosen.some((c) => protectedIds.has(c.id))) {
+    return null;
   }
 
   const lastActor = ctx.players.find((p) => p.id === lastPlay.playerId);

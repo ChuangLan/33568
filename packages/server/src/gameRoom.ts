@@ -1355,6 +1355,26 @@ export class GameRoom {
     if (!player || player.hand.length === 0) return;
 
     if (!this.lastPlay) {
+      const playerInfos: AiPlayerInfo[] = this.players.map((pl) => ({
+        id: pl.id,
+        seat: pl.seat,
+        team: pl.team,
+        handCount: pl.hand.length,
+      }));
+      const smart = chooseSmartPlay({
+        me: playerInfos[player.seat],
+        hand: player.hand,
+        players: playerInfos,
+        isTeamMode: this.config.mode === 'TEAM',
+        huiRank: this.currentHuiRank,
+        enable33568: this.config.enable33568,
+        lastPlay: null,
+        inInterceptChain: false,
+      });
+      if (smart && smart.length > 0) {
+        this.handlePlayCards(player.id, smart);
+        return;
+      }
       const min = getMinSingleCard(player.hand, this.currentHuiRank);
       if (min) this.handlePlayCards(player.id, [min.id]);
     } else {
