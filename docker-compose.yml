@@ -5,6 +5,11 @@ services:
     environment:
       - PORT=3001
       - HOST=0.0.0.0
+      - MAX_ROOMS=${MAX_ROOMS:-5}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-admin33568}
+      - DATA_DIR=/app/data
+    volumes:
+      - ./data:/app/data
 
   caddy:
     image: caddy:2-alpine
