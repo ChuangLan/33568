@@ -106,7 +106,9 @@ export function evaluateHandStructure(
       bombCount += 1;
       controlScore += 6 + (cards.length - 4) * 3 + (power >= 15 ? 2 : 0);
     } else if (cards.length === 3) {
-      if (power >= 14) controlScore += 3;
+      // 三条炸 can beat singles, pairs, and single straights
+      bombCount += 0.5;
+      controlScore += 3.5 + (power >= 14 ? 2 : 0);
     } else if (cards.length === 2) {
       if (power >= 15) controlScore += 3;
       else if (power >= 13) controlScore += 1;

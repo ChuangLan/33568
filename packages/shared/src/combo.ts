@@ -154,7 +154,8 @@ export function evaluateCombo(
       return { type: 'PAIR', tier: 4, cards, primaryRank: power, length: 2 };
     }
     if (n === 3) {
-      return { type: 'TRIPLE', tier: 4, cards, primaryRank: power, length: 3 };
+      // 三条炸: tier 3 (length 3), beats singles, pairs, single straights, and smaller 3-card bombs (including 双小王), but NOT double straights
+      return { type: 'TRIPLE', tier: 3, cards, primaryRank: power, length: 3 };
     }
     if (n >= 4 && n <= 8) {
       return { type: 'BOMB', tier: 3, cards, primaryRank: power, length: n };
@@ -213,6 +214,11 @@ export function evaluateCombo(
 }
 
 export function canBeat(candidate: Combo, target: Combo): boolean {
+  // Special rule: 3-card bombs (三条炸 & 双小王, tier 3 with length 3) CANNOT beat double straights (连对/双龙)
+  if (candidate.tier === 3 && candidate.length === 3 && target.type === 'DOUBLE_STRAIGHT') {
+    return false;
+  }
+
   // Higher tier (smaller tier number) always beats lower tier
   if (candidate.tier < target.tier) return true;
   if (candidate.tier > target.tier) return false;

@@ -108,8 +108,8 @@ export function findHints(
 
   // 1. Same-tier normal beats
   if (target.tier === 4) {
-    if (target.type === 'SINGLE' || target.type === 'PAIR' || target.type === 'TRIPLE') {
-      const need = target.type === 'SINGLE' ? 1 : target.type === 'PAIR' ? 2 : 3;
+    if (target.type === 'SINGLE' || target.type === 'PAIR') {
+      const need = target.type === 'SINGLE' ? 1 : 2;
       for (const r of sortedRanks) {
         if (need > 1 && isJoker(r)) continue;
         const group = byRank.get(r)!;
@@ -171,12 +171,12 @@ export function findHints(
     }
   }
 
-  // 2. Regular bombs & Joker bombs
+  // 2. Triple bombs (三条炸), Regular bombs (4..8) & Joker bombs
   const bombs: { combo: Combo; cards: Card[] }[] = [];
   for (const r of sortedRanks) {
     if (isJoker(r)) continue;
     const g = byRank.get(r)!;
-    for (let cnt = 4; cnt <= g.length; cnt++) {
+    for (let cnt = 3; cnt <= g.length; cnt++) {
       const cards = g.slice(0, cnt);
       const combo = evaluateCombo(cards, huiRank, enable33568);
       if (combo && canBeat(combo, target)) {

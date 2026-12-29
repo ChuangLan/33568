@@ -156,9 +156,33 @@ describe('Bombs and Joker Bombs (1.5 / 2.5 weights)', () => {
       expect(canBeat(ordered[i], ordered[i + 1])).toBe(false);
     }
 
-    // Two small jokers is a tier-3 bomb, beats any tier-4 double straight
+    // Triple bombs (三条炸 & 双小王) beat singles, pairs, single straights, and smaller triple bombs,
+    // but CANNOT beat double straights (连对); Quad bombs (大小王 / 四条+) CAN beat double straights!
+    const triple3 = evaluateCombo([card(3), card(3, 'S'), card(3, 'D')], null)!;
+    const triple2 = evaluateCombo([card(15), card(15, 'S'), card(15, 'D')], null)!;
+    const bigJoker = evaluateCombo([card(17, 'J')], null)!;
+    const pair2 = evaluateCombo([card(15), card(15, 'S')], null)!;
+    const straight = evaluateCombo([card(3), card(4), card(5), card(6), card(7)], null)!;
     const ds = evaluateCombo([card(11), card(11, 'S'), card(12), card(12, 'S'), card(13), card(13, 'S')], null)!;
-    expect(canBeat(twoSmall, ds)).toBe(true);
+
+    expect(canBeat(triple3, bigJoker)).toBe(true);
+    expect(canBeat(triple3, pair2)).toBe(true);
+    expect(canBeat(triple3, straight)).toBe(true);
+    expect(canBeat(triple3, twoSmall)).toBe(true);
+    expect(canBeat(twoSmall, triple3)).toBe(false);
+    expect(canBeat(triple2, triple3)).toBe(true);
+
+    // 3-card bombs CANNOT beat double straights
+    expect(canBeat(twoSmall, ds)).toBe(false);
+    expect(canBeat(triple2, ds)).toBe(false);
+    // Double straight CANNOT beat triple bomb
+    expect(canBeat(ds, triple3)).toBe(false);
+
+    // Quad bombs (大小王 / 四条) beat both triple bombs and double straights
+    expect(canBeat(smallBig, triple2)).toBe(true);
+    expect(canBeat(smallBig, ds)).toBe(true);
+    expect(canBeat(four3, triple2)).toBe(true);
+    expect(canBeat(four3, ds)).toBe(true);
   });
 });
 

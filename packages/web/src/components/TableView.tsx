@@ -129,6 +129,7 @@ function comboBadgeLabel(type: ComboType, interceptKind?: 'CHA' | 'DIAN'): strin
   if (type === 'FOUR_ONE_FOUR') return '🔥 四幺四';
   if (type === 'JOKER_BOMB') return '💣 王炸';
   if (type === 'BOMB') return '💣 炸弹';
+  if (type === 'TRIPLE') return '💣 三条炸';
   if (type === 'DOUBLE_STRAIGHT') return '连对';
   if (type === 'STRAIGHT') return '单顺';
   return null;
