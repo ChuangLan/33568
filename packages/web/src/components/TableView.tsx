@@ -98,16 +98,16 @@ function seededUnit(seed: number): number {
 function computeScatter(play: TablePlay, anchor: SeatAnchor): ScatteredPlay {
   const origin = FLY_FROM_OFFSET[anchor];
   const baseSeed = play.playSeq * 31 + play.combo.cards.length * 7;
-  // Slight directional bias toward the player who tossed the cards, plus organic randomness
-  const biasX = anchor.includes('left') ? -18 : anchor.includes('right') ? 18 : 0;
-  const biasY = anchor.includes('top') ? -10 : anchor === 'bottom' ? 12 : 0;
-  const toX = Math.round((seededUnit(baseSeed + 1) - 0.5) * 86 + biasX);
-  const toY = Math.round((seededUnit(baseSeed + 2) - 0.5) * 42 + biasY);
-  const rot = Math.round((seededUnit(baseSeed + 3) - 0.5) * 26); // -13deg .. +13deg
+  // Wider organic scatter (~2x area) with casual toss bias from the player's seat
+  const biasX = anchor.includes('left') ? -34 : anchor.includes('right') ? 34 : 0;
+  const biasY = anchor.includes('top') ? -20 : anchor === 'bottom' ? 20 : 0;
+  const toX = Math.round((seededUnit(baseSeed + 1) - 0.5) * 184 + biasX);
+  const toY = Math.round((seededUnit(baseSeed + 2) - 0.5) * 88 + biasY);
+  const rot = Math.round((seededUnit(baseSeed + 3) - 0.5) * 52); // -26deg .. +26deg
 
   const cardTilts = play.combo.cards.map((_, idx) => ({
-    rot: Math.round((seededUnit(baseSeed + 10 + idx * 3) - 0.5) * 12),
-    dy: Math.round((seededUnit(baseSeed + 11 + idx * 3) - 0.5) * 8),
+    rot: Math.round((seededUnit(baseSeed + 10 + idx * 3) - 0.5) * 24), // -12deg .. +12deg
+    dy: Math.round((seededUnit(baseSeed + 11 + idx * 3) - 0.5) * 18),  // -9px .. +9px
   }));
 
   return {
@@ -361,7 +361,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
       const anchor = anchorByPlayerId.get(lastPlay.playerId) ?? 'top';
       const entry = computeScatter(lastPlay, anchor);
       const next = [...prev, entry];
-      return next.length > 22 ? next.slice(next.length - 22) : next;
+      return next.length > 34 ? next.slice(next.length - 34) : next;
     });
   }, [lastPlay, anchorByPlayerId]);
 
@@ -540,13 +540,15 @@ export function TableView({ snapshot, send }: TableViewProps) {
               {snapshot.announcements[snapshot.announcements.length - 1]}
             </span>
           )}
-          <button
-            type="button"
-            onClick={() => setHistoryOpen(true)}
-            className="px-2.5 py-1 rounded-lg text-[11px] font-bold border bg-emerald-900/80 text-amber-200 border-emerald-700 hover:bg-emerald-800"
-          >
-            📜 记录
-          </button>
+          {(phase === 'ROUND_END' || phase === 'MATCH_END') && (
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-bold border bg-emerald-900/80 text-amber-200 border-emerald-700 hover:bg-emerald-800"
+            >
+              📜 记录
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -989,15 +991,25 @@ export function TableView({ snapshot, send }: TableViewProps) {
               )}
             </div>
 
-            {me?.isHost ? (
+            <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => send({ type: phase === 'MATCH_END' ? 'START_GAME' : 'NEXT_ROUND' })}
-                className="w-full py-3 rounded-xl bg-amber-400 text-emerald-950 font-extrabold text-sm"
+                onClick={() => setHistoryOpen(true)}
+                className="flex-1 py-3 rounded-xl bg-emerald-800 hover:bg-emerald-700 border border-emerald-600 text-amber-200 font-bold text-sm"
               >
-                {phase === 'MATCH_END' ? '再来一局' : '开始下一场'}
+                📜 查看/导出记录
               </button>
-            ) : (
+              {me?.isHost && (
+                <button
+                  type="button"
+                  onClick={() => send({ type: phase === 'MATCH_END' ? 'START_GAME' : 'NEXT_ROUND' })}
+                  className="flex-1 py-3 rounded-xl bg-amber-400 text-emerald-950 font-extrabold text-sm"
+                >
+                  {phase === 'MATCH_END' ? '再来一局' : '开始下一场'}
+                </button>
+              )}
+            </div>
+            {!me?.isHost && (
               <div className="text-xs text-emerald-300">等待房主开启下一场…</div>
             )}
           </div>
