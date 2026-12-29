@@ -6,17 +6,84 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { formatHistoryAsMarkdown, HistoryStore } from './historyStore';
 import { RoomManager } from './roomManager';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3001);
 const HOST = process.env.HOST || '0.0.0.0';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin33568';
 
 async function main() {
   const app = Fastify({ logger: true });
   await app.register(cors, { origin: true });
 
-  app.get('/api/health', async () => ({ ok: true, time: Date.now() }));
+  const historyStore = new HistoryStore();
+  const pruned = historyStore.pruneExpired();
+  if (pruned > 0) {
+    console.log(`Pruned ${pruned} expired history record(s) older than 60 days.`);
+  }
+  const pruneTimer = setInterval(() => {
+    historyStore.pruneExpired();
+  }, 6 * 60 * 60 * 1000);
+  pruneTimer.unref();
+
+  const roomManager = new RoomManager({ historyStore });
+
+  const checkAdmin = (req: { headers: Record<string, unknown> }, reply: { code: (n: number) => { send: (v: unknown) => unknown } }): boolean => {
+    const pass = String(req.headers['x-admin-password'] ?? '');
+    if (pass !== ADMIN_PASSWORD) {
+      reply.code(401).send({ error: '管理员密码错误' });
+      return false;
+    }
+    return true;
+  };
+
+  app.get('/api/health', async () => ({
+    ok: true,
+    time: Date.now(),
+    activeRooms: roomManager.getAdminRoomsSummary().activeCount,
+    maxRooms: roomManager.maxRooms,
+  }));
+
+  // --- Admin APIs ---
+  app.get('/api/admin/rooms', async (req, reply) => {
+    if (!checkAdmin(req, reply)) return;
+    return roomManager.getAdminRoomsSummary();
+  });
+
+  app.delete<{ Params: { roomId: string } }>('/api/admin/rooms/:roomId', async (req, reply) => {
+    if (!checkAdmin(req, reply)) return;
+    const closed = roomManager.closeRoom(req.params.roomId, 'ADMIN');
+    if (!closed) {
+      return reply.code(404).send({ error: '房间不存在或已关闭' });
+    }
+    return { ok: true, roomId: req.params.roomId.toUpperCase() };
+  });
+
+  app.get('/api/admin/history', async (req, reply) => {
+    if (!checkAdmin(req, reply)) return;
+    return {
+      retentionDays: 60,
+      records: historyStore.list(),
+    };
+  });
+
+  // --- Public History Export API (by roomId or recordId) ---
+  app.get<{ Params: { id: string }; Querystring: { format?: string } }>('/api/history/:id', async (req, reply) => {
+    const record = roomManager.getHistoryById(req.params.id);
+    if (!record) {
+      return reply.code(404).send({ error: '未找到该对局历史记录' });
+    }
+    if (req.query.format === 'md') {
+      const md = formatHistoryAsMarkdown(record);
+      reply.header('Content-Type', 'text/markdown; charset=utf-8');
+      reply.header('Content-Disposition', `attachment; filename="poker33568_${record.recordId}.md"`);
+      return md;
+    }
+    reply.header('Content-Disposition', `attachment; filename="poker33568_${record.recordId}.json"`);
+    return record;
+  });
 
   // Serve built H5 frontend if packages/web/dist exists
   const webDistDir = path.resolve(__dirname, '../../web/dist');
@@ -30,7 +97,6 @@ async function main() {
     });
   }
 
-  const roomManager = new RoomManager();
   const wss = new WebSocketServer({ server: app.server, path: '/ws' });
 
   wss.on('connection', (ws) => {

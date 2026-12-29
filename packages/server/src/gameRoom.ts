@@ -2,6 +2,7 @@ import {
   Card,
   checkAntiTribute,
   checkIntercept,
+  ComboType,
   createDeck,
   createInitialTeamProgress,
   DEFAULT_ROOM_CONFIG,
@@ -14,6 +15,9 @@ import {
   getMaxSingleCards,
   getMinSingleCard,
   getSoloPointsTable,
+  HistoryEvent,
+  HistoryEventKind,
+  InterceptKind,
   isInterceptableCombo,
   NegotiateMessage,
   NegotiatePublicState,
@@ -23,9 +27,11 @@ import {
   Rank,
   resolveTeamRoundProgression,
   RoomConfig,
+  RoomHistoryRecord,
   RoomSnapshot,
   RoundSummary,
   sortHand,
+  Suit,
   TablePlay,
   TeamId,
   TeamProgressState,
@@ -85,8 +91,18 @@ interface InternalNegotiateState {
 
 export type BroadcastFn = (room: GameRoom) => void;
 
+const SUIT_CHAR: Record<Suit, string> = { H: '♥', S: '♠', D: '♦', C: '♣', J: '' };
+function formatCardLabel(card: Card): string {
+  if (card.rank === 16) return '小王';
+  if (card.rank === 17) return '大王';
+  return `${SUIT_CHAR[card.suit]}${formatRank(card.rank)}`;
+}
+
 export class GameRoom {
   readonly roomId: string;
+  readonly historyRecordId: string;
+  readonly createdAt: number;
+  lastActivityAt: number;
   config: RoomConfig;
   phase: GamePhase = 'LOBBY';
   playSubPhase: PlaySubPhase = 'TURN_NORMAL';
@@ -103,7 +119,9 @@ export class GameRoom {
   negotiate: InternalNegotiateState | null = null;
   lastRoundSummary: RoundSummary | null = null;
   announcements: string[] = [];
+  historyEvents: HistoryEvent[] = [];
 
+  private historySeq = 0;
   private playSeq = 0;
   private finishOrder: string[] = [];
   private prevFirstFinisherId: string | null = null;
@@ -113,6 +131,7 @@ export class GameRoom {
   private phaseTimer: ReturnType<typeof setTimeout> | null = null;
   private botTimer: ReturnType<typeof setTimeout> | null = null;
   private onBroadcast: BroadcastFn;
+  private onHistoryFlush?: (record: RoomHistoryRecord) => void;
   private botCounter = 0;
   private botDelayMs: number;
 
@@ -120,12 +139,76 @@ export class GameRoom {
     roomId: string,
     onBroadcast: BroadcastFn,
     initialConfig?: Partial<RoomConfig>,
-    options?: { botDelayMs?: number }
+    options?: { botDelayMs?: number; onHistoryFlush?: (record: RoomHistoryRecord) => void }
   ) {
     this.roomId = roomId;
+    this.createdAt = Date.now();
+    this.lastActivityAt = this.createdAt;
+    this.historyRecordId = `${roomId}_${this.createdAt}`;
     this.config = { ...DEFAULT_ROOM_CONFIG, ...initialConfig };
     this.onBroadcast = onBroadcast;
+    this.onHistoryFlush = options?.onHistoryFlush;
     this.botDelayMs = options?.botDelayMs ?? 550;
+  }
+
+  touchActivity(): void {
+    this.lastActivityAt = Date.now();
+  }
+
+  private recordEvent(
+    kind: HistoryEventKind,
+    detail: string,
+    extra?: {
+      player?: InternalPlayer;
+      comboType?: ComboType;
+      interceptKind?: InterceptKind;
+      cards?: Card[];
+    }
+  ): void {
+    this.historySeq += 1;
+    this.historyEvents.push({
+      seq: this.historySeq,
+      timestamp: Date.now(),
+      roundNumber: this.roundNumber,
+      kind,
+      playerId: extra?.player?.id,
+      playerName: extra?.player?.name,
+      seat: extra?.player?.seat,
+      team: extra?.player?.team,
+      comboType: extra?.comboType,
+      interceptKind: extra?.interceptKind,
+      cards: extra?.cards?.map(formatCardLabel),
+      detail,
+    });
+  }
+
+  exportHistoryRecord(
+    closeReason: RoomHistoryRecord['closeReason'] = 'ACTIVE',
+    closedAt?: number
+  ): RoomHistoryRecord {
+    return {
+      recordId: this.historyRecordId,
+      roomId: this.roomId,
+      createdAt: this.createdAt,
+      updatedAt: Date.now(),
+      closedAt,
+      closeReason,
+      config: { ...this.config },
+      players: this.players.map((p) => ({
+        id: p.id,
+        name: p.name,
+        seat: p.seat,
+        team: p.team,
+        isBot: p.isBot,
+      })),
+      events: [...this.historyEvents],
+    };
+  }
+
+  private flushHistory(closeReason: RoomHistoryRecord['closeReason'] = 'ACTIVE', closedAt?: number): void {
+    if (this.onHistoryFlush && this.historyEvents.length > 0) {
+      this.onHistoryFlush(this.exportHistoryRecord(closeReason, closedAt));
+    }
   }
 
   destroy(): void {
@@ -203,6 +286,7 @@ export class GameRoom {
       soloScore: 0,
     };
     this.players.push(player);
+    this.touchActivity();
     this.syncDefaultDeckAndMode();
     this.pushAnnouncement(`${player.name} 加入了房间`);
     this.broadcast();
@@ -244,6 +328,7 @@ export class GameRoom {
     const req = this.getPlayer(requesterId);
     if (!req?.isHost) throw new Error('只有房主可以修改规则');
     this.config = { ...this.config, ...patch };
+    this.touchActivity();
     this.broadcast();
   }
 
@@ -252,6 +337,7 @@ export class GameRoom {
     const p = this.getPlayer(playerId);
     if (!p) return;
     p.ready = !p.ready;
+    this.touchActivity();
     this.broadcast();
   }
 
@@ -326,6 +412,8 @@ export class GameRoom {
     const req = this.getPlayer(requesterId);
     if (!req?.isHost) throw new Error('只有房主可以结束游戏');
     this.clearTimers();
+    this.touchActivity();
+    this.flushHistory('HOST_END', Date.now());
     this.phase = 'LOBBY';
     this.playSubPhase = 'TURN_NORMAL';
     this.roundNumber = 0;
@@ -401,14 +489,18 @@ export class GameRoom {
     if (this.config.mode === 'TEAM' && this.teamProgress) {
       const huiName = formatRank(this.teamProgress.currentHuiRank);
       const teamLabel = this.teamProgress.currentHuiTeam === 0 ? '红队' : '蓝队';
-      if (this.teamProgress.gouHuiLaiTeam !== null) {
-        this.pushAnnouncement(`第 ${this.roundNumber} 场开始！【勾回来场】打 ${teamLabel} 的 ${huiName}，本场免贡！`);
-      } else {
-        this.pushAnnouncement(`第 ${this.roundNumber} 场开始！本场打 ${teamLabel} 的会儿：${huiName}`);
-      }
+      const msg =
+        this.teamProgress.gouHuiLaiTeam !== null
+          ? `第 ${this.roundNumber} 场开始！【勾回来场】打 ${teamLabel} 的 ${huiName}，本场免贡！`
+          : `第 ${this.roundNumber} 场开始！本场打 ${teamLabel} 的会儿：${huiName}`;
+      this.pushAnnouncement(msg);
+      this.recordEvent('ROUND_START', msg);
     } else {
-      this.pushAnnouncement(`第 ${this.roundNumber} 场开始！由 ${this.players[starterIdx].name} 开始发牌`);
+      const msg = `第 ${this.roundNumber} 场开始！由 ${this.players[starterIdx].name} 开始发牌`;
+      this.pushAnnouncement(msg);
+      this.recordEvent('ROUND_START', msg);
     }
+    this.touchActivity();
 
     this.beginTributeOrPlay(starterId);
   }
@@ -456,6 +548,7 @@ export class GameRoom {
           antiTributeCards: jokers,
         };
         this.pushAnnouncement(`${giver.name} 亮出王牌抗贡成功！直接由大贡先出牌`);
+        this.recordEvent('TRIBUTE', `${giver.name} 亮出王牌抗贡成功`, { player: giver, cards: jokers });
         this.enterPlaying(defaultLeaderId);
         return;
       }
@@ -504,7 +597,9 @@ export class GameRoom {
     player.hand = player.hand.filter((c) => c.id !== chosen.id);
     this.tribute.submittedGivers.add(playerId);
     this.tribute.tributePool.push({ card: chosen, fromPlayerId: playerId });
+    this.touchActivity();
     this.pushAnnouncement(`${player.name} 上贡了 ${formatRank(chosen.rank)}`);
+    this.recordEvent('TRIBUTE', `${player.name} 上贡`, { player, cards: [chosen] });
 
     if (this.tribute.submittedGivers.size === this.tribute.givers.length) {
       this.clearPhaseTimer();
@@ -600,7 +695,9 @@ export class GameRoom {
     player.hand = player.hand.filter((c) => c.id !== card.id);
     this.tribute.submittedReturners.add(playerId);
     this.tribute.returnPool.push({ card, fromPlayerId: playerId });
+    this.touchActivity();
     this.pushAnnouncement(`${player.name} 还贡了 ${formatRank(card.rank)}`);
+    this.recordEvent('TRIBUTE', `${player.name} 还贡`, { player, cards: [card] });
 
     if (this.tribute.submittedReturners.size === this.tribute.receivers.length) {
       this.clearPhaseTimer();
@@ -774,6 +871,7 @@ export class GameRoom {
       const leader = this.getPlayer(wantLead[0])!;
       this.negotiate = null;
       this.pushAnnouncement(`上贡方商量完成，由 ${leader.name} 先出牌`);
+      this.recordEvent('NEGOTIATE', `上贡方商量完成，由 ${leader.name} 先出牌`, { player: leader });
       this.enterPlaying(leader.id);
       return;
     }
@@ -793,6 +891,7 @@ export class GameRoom {
     const leader = this.getPlayer(chosenId)!;
     this.negotiate = null;
     this.pushAnnouncement(`商量时间到，由 ${leader.name} 先出牌`);
+    this.recordEvent('NEGOTIATE', `商量时间到，由 ${leader.name} 先出牌`, { player: leader });
     this.enterPlaying(leader.id);
   }
 
@@ -860,8 +959,10 @@ export class GameRoom {
     const cardSet = new Set(cardIds);
     player.hand = player.hand.filter((c) => !cardSet.has(c.id));
     player.lastAction = `出牌`;
+    this.touchActivity();
     this.playSeq += 1;
     this.lastPlay = { playSeq: this.playSeq, playerId, combo };
+    this.recordEvent('PLAY', `${player.name} 出牌`, { player, comboType: combo.type, cards });
     this.passedPlayerIds.clear();
     this.extendNotice = false;
     this.clearPhaseTimer();
@@ -908,6 +1009,8 @@ export class GameRoom {
 
     const player = this.getPlayer(playerId)!;
     player.lastAction = '不出';
+    this.touchActivity();
+    this.recordEvent('PASS', `${player.name} 不出`, { player });
     // Rule 5.3.4: once next player passes, intercept opportunity for that play closes permanently
     this.interceptClosed = true;
     this.extendNotice = false;
@@ -951,12 +1054,15 @@ export class GameRoom {
 
     this.playSeq += 1;
     this.lastPlay = { playSeq: this.playSeq, playerId, combo, interceptKind: kind };
+    this.touchActivity();
     this.passedPlayerIds.clear();
     this.extendNotice = false;
     this.playSubPhase = 'INTERCEPT_CHAIN';
     this.currentTurnPlayerId = null;
     this.clearPhaseTimer();
-    this.pushAnnouncement(`${player.name} ${kind === 'CHA' ? '岔' : '点'}了 ${formatRank(cards[0].rank)}！`);
+    const interceptText = `${player.name} ${kind === 'CHA' ? '岔' : '点'}了 ${formatRank(cards[0].rank)}！`;
+    this.pushAnnouncement(interceptText);
+    this.recordEvent('INTERCEPT', interceptText, { player, comboType: combo.type, interceptKind: kind, cards });
 
     if (player.hand.length === 0) {
       this.recordPlayerFinished(player);
@@ -1116,6 +1222,8 @@ export class GameRoom {
     };
 
     this.phase = matchWinnerPlayerId ? 'MATCH_END' : 'ROUND_END';
+    this.recordEvent('ROUND_END', this.lastRoundSummary.headline);
+    this.flushHistory('ACTIVE');
     this.broadcast();
   }
 
@@ -1178,6 +1286,8 @@ export class GameRoom {
     };
 
     this.phase = res.wonMatch ? 'MATCH_END' : 'ROUND_END';
+    this.recordEvent('ROUND_END', this.lastRoundSummary.headline);
+    this.flushHistory('ACTIVE');
     this.broadcast();
   }
 
@@ -1444,6 +1554,7 @@ export class GameRoom {
 
     return {
       roomId: this.roomId,
+      historyRecordId: this.historyRecordId,
       config: { ...this.config },
       phase: this.phase,
       playSubPhase: this.playSubPhase,
@@ -1462,6 +1573,7 @@ export class GameRoom {
       negotiate: negotiatePublic,
       lastRoundSummary: this.lastRoundSummary,
       announcements: [...this.announcements],
+      recentHistory: this.historyEvents.slice(-150),
     };
   }
 

@@ -1,6 +1,7 @@
-import { ClientMessage, ServerMessage } from '@poker33568/shared';
+import { ClientMessage, RoomHistoryRecord, ServerMessage } from '@poker33568/shared';
 import { WebSocket } from 'ws';
 import { GameRoom } from './gameRoom';
+import { HistoryStore } from './historyStore';
 
 interface SocketSession {
   ws: WebSocket;
@@ -8,10 +9,62 @@ interface SocketSession {
   playerId: string | null;
 }
 
+export interface AdminRoomInfo {
+  roomId: string;
+  historyRecordId: string;
+  phase: GameRoom['phase'];
+  roundNumber: number;
+  mode: GameRoom['config']['mode'];
+  deckMode: GameRoom['config']['deckMode'];
+  huiRank: number | null;
+  playerCount: number;
+  humanCount: number;
+  botCount: number;
+  players: { id: string; name: string; seat: number; team: number; isBot: boolean; connected: boolean }[];
+  createdAt: number;
+  lastActivityAt: number;
+  idleMinutes: number;
+  eventCount: number;
+}
+
 export class RoomManager {
+  readonly maxRooms: number;
+  readonly idleTimeoutMs: number;
+  readonly historyStore: HistoryStore;
+
   private rooms = new Map<string, GameRoom>();
   private sessions = new Map<WebSocket, SocketSession>();
   private playerSockets = new Map<string, WebSocket>();
+  private idleTimer: ReturnType<typeof setInterval> | null = null;
+
+  constructor(options?: {
+    maxRooms?: number;
+    idleTimeoutMs?: number;
+    historyStore?: HistoryStore;
+    enableIdleSweep?: boolean;
+  }) {
+    this.maxRooms = options?.maxRooms ?? Number(process.env.MAX_ROOMS || 5);
+    this.idleTimeoutMs = options?.idleTimeoutMs ?? Number(process.env.ROOM_IDLE_TIMEOUT_MS || 60 * 60 * 1000);
+    this.historyStore = options?.historyStore ?? new HistoryStore();
+
+    if (options?.enableIdleSweep !== false) {
+      this.idleTimer = setInterval(() => {
+        this.sweepIdleRooms();
+      }, 60 * 1000);
+      this.idleTimer.unref();
+    }
+  }
+
+  destroy(): void {
+    if (this.idleTimer) {
+      clearInterval(this.idleTimer);
+      this.idleTimer = null;
+    }
+    for (const room of this.rooms.values()) {
+      room.destroy();
+    }
+    this.rooms.clear();
+  }
 
   registerSocket(ws: WebSocket): void {
     this.sessions.set(ws, { ws, roomId: null, playerId: null });
@@ -31,6 +84,124 @@ export class RoomManager {
     }
   }
 
+  createRoomInternal(hostName: string, config?: Partial<GameRoom['config']>): { room: GameRoom; hostId: string; hostToken: string } {
+    if (this.rooms.size >= this.maxRooms) {
+      throw new Error(`服务器已达最大同时房间数上限（${this.maxRooms} 桌），请稍后再试或加入已有房间`);
+    }
+    const roomId = this.generateRoomId();
+    const room = new GameRoom(
+      roomId,
+      (r) => this.broadcastRoom(r),
+      config,
+      {
+        onHistoryFlush: (rec) => this.historyStore.save(rec),
+      }
+    );
+    this.rooms.set(roomId, room);
+    const player = room.addPlayer(hostName, false);
+    return { room, hostId: player.id, hostToken: player.token };
+  }
+
+  closeRoom(roomId: string, reason: 'ADMIN' | 'IDLE_TIMEOUT'): boolean {
+    const code = roomId.trim().toUpperCase();
+    const room = this.rooms.get(code);
+    if (!room) return false;
+
+    const now = Date.now();
+    // Save full history before tearing down
+    const record = room.exportHistoryRecord(reason, now);
+    this.historyStore.save(record);
+
+    const notice =
+      reason === 'ADMIN'
+        ? '房间已被管理员关闭，历史记录已保存'
+        : '房间超过 1 小时无操作，已自动结束并保存历史记录';
+
+    for (const p of room.players) {
+      if (p.isBot) continue;
+      const ws = this.playerSockets.get(p.id);
+      if (ws) {
+        this.send(ws, { type: 'ERROR', code: 'ROOM_CLOSED', message: notice });
+        const session = this.sessions.get(ws);
+        if (session) {
+          session.roomId = null;
+          session.playerId = null;
+        }
+        this.playerSockets.delete(p.id);
+      }
+    }
+
+    room.destroy();
+    this.rooms.delete(code);
+    return true;
+  }
+
+  sweepIdleRooms(now = Date.now()): string[] {
+    const closed: string[] = [];
+    for (const [roomId, room] of this.rooms.entries()) {
+      if (now - room.lastActivityAt >= this.idleTimeoutMs) {
+        this.closeRoom(roomId, 'IDLE_TIMEOUT');
+        closed.push(roomId);
+      }
+    }
+    return closed;
+  }
+
+  getAdminRoomsSummary(now = Date.now()): {
+    maxRooms: number;
+    activeCount: number;
+    idleTimeoutMinutes: number;
+    rooms: AdminRoomInfo[];
+  } {
+    const rooms: AdminRoomInfo[] = [];
+    for (const room of this.rooms.values()) {
+      const humanCount = room.players.filter((p) => !p.isBot).length;
+      const botCount = room.players.length - humanCount;
+      rooms.push({
+        roomId: room.roomId,
+        historyRecordId: room.historyRecordId,
+        phase: room.phase,
+        roundNumber: room.roundNumber,
+        mode: room.config.mode,
+        deckMode: room.config.deckMode,
+        huiRank: room.currentHuiRank,
+        playerCount: room.players.length,
+        humanCount,
+        botCount,
+        players: room.players.map((p) => ({
+          id: p.id,
+          name: p.name,
+          seat: p.seat,
+          team: p.team,
+          isBot: p.isBot,
+          connected: p.connected,
+        })),
+        createdAt: room.createdAt,
+        lastActivityAt: room.lastActivityAt,
+        idleMinutes: Math.max(0, Math.floor((now - room.lastActivityAt) / 60000)),
+        eventCount: room.historyEvents.length,
+      });
+    }
+    rooms.sort((a, b) => b.lastActivityAt - a.lastActivityAt);
+    return {
+      maxRooms: this.maxRooms,
+      activeCount: rooms.length,
+      idleTimeoutMinutes: Math.round(this.idleTimeoutMs / 60000),
+      rooms,
+    };
+  }
+
+  getHistoryById(id: string): RoomHistoryRecord | null {
+    // Check live rooms first (by roomId or historyRecordId)
+    for (const room of this.rooms.values()) {
+      if (room.roomId === id.toUpperCase() || room.historyRecordId === id) {
+        return room.exportHistoryRecord('ACTIVE');
+      }
+    }
+    // Otherwise load from persisted 60-day HistoryStore
+    return this.historyStore.get(id);
+  }
+
   handleMessage(ws: WebSocket, msg: ClientMessage): void {
     const session = this.sessions.get(ws);
     if (!session) return;
@@ -42,11 +213,8 @@ export class RoomManager {
       }
 
       if (msg.type === 'CREATE_ROOM') {
-        const roomId = this.generateRoomId();
-        const room = new GameRoom(roomId, (r) => this.broadcastRoom(r), msg.config);
-        this.rooms.set(roomId, room);
-        const player = room.addPlayer(msg.playerName, false);
-        this.bindSession(ws, session, roomId, player.id, player.token);
+        const { room, hostId, hostToken } = this.createRoomInternal(msg.playerName, msg.config);
+        this.bindSession(ws, session, room.roomId, hostId, hostToken);
         this.broadcastRoom(room);
         return;
       }
