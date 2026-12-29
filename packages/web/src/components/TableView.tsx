@@ -17,6 +17,7 @@ import {
   setVoiceEnabled,
 } from '../audio/voicePlayer';
 import { CardView } from './CardView';
+import { HistoryModal } from './HistoryModal';
 import { NegotiateModal } from './NegotiateModal';
 import { TributeModal } from './TributeModal';
 
@@ -231,6 +232,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
   } | null>(null);
   const suppressClickRef = useRef(false);
   const [confirmEndGame, setConfirmEndGame] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [tablePile, setTablePile] = useState<ScatteredPlay[]>([]);
   const [voiceOn, setVoiceOn] = useState(() => isVoiceEnabled());
   const lastSpokenSeqRef = useRef<number>(0);
@@ -538,6 +540,13 @@ export function TableView({ snapshot, send }: TableViewProps) {
               {snapshot.announcements[snapshot.announcements.length - 1]}
             </span>
           )}
+          <button
+            type="button"
+            onClick={() => setHistoryOpen(true)}
+            className="px-2.5 py-1 rounded-lg text-[11px] font-bold border bg-emerald-900/80 text-amber-200 border-emerald-700 hover:bg-emerald-800"
+          >
+            📜 记录
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -949,6 +958,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
       {/* Overlays */}
       <TributeModal snapshot={snapshot} send={send} />
       <NegotiateModal snapshot={snapshot} send={send} />
+      <HistoryModal snapshot={snapshot} open={historyOpen} onClose={() => setHistoryOpen(false)} />
 
       {/* Round / Match end modal */}
       {(phase === 'ROUND_END' || phase === 'MATCH_END') && lastRoundSummary && (

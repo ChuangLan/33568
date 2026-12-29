@@ -1,5 +1,6 @@
 import { ClientMessage } from '@poker33568/shared';
 import { useState } from 'react';
+import { AdminModal } from './AdminModal';
 
 interface HomeViewProps {
   connected: boolean;
@@ -7,9 +8,11 @@ interface HomeViewProps {
 }
 
 export function HomeView({ connected, send }: HomeViewProps) {
-  const initialRoom = new URLSearchParams(window.location.search).get('room') ?? '';
+  const params = new URLSearchParams(window.location.search);
+  const initialRoom = params.get('room') ?? '';
   const [name, setName] = useState(() => localStorage.getItem('poker33568_name') || '');
   const [roomCode, setRoomCode] = useState(initialRoom.toUpperCase());
+  const [adminOpen, setAdminOpen] = useState(() => params.get('admin') === '1');
 
   const saveName = (v: string) => {
     setName(v);
@@ -84,10 +87,19 @@ export function HomeView({ connected, send }: HomeViewProps) {
           </div>
         </div>
 
-        <div className="text-center text-[11px] text-emerald-400/80">
-          {connected ? '🟢 已连接联机服务器' : '🟡 正在连接服务器…'}
+        <div className="flex items-center justify-between text-[11px] text-emerald-400/80 pt-1">
+          <span>{connected ? '🟢 已连接联机服务器' : '🟡 正在连接服务器…'}</span>
+          <button
+            type="button"
+            onClick={() => setAdminOpen(true)}
+            className="text-emerald-300/80 hover:text-amber-300 underline underline-offset-2"
+          >
+            🛡️ 管理员控制台
+          </button>
         </div>
       </div>
+
+      <AdminModal open={adminOpen} onClose={() => setAdminOpen(false)} />
     </div>
   );
 }
