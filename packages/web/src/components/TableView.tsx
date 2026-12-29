@@ -1,4 +1,5 @@
 import {
+  Card,
   ClientMessage,
   ComboType,
   findHints,
@@ -16,7 +17,7 @@ import {
   playVoiceKey,
   setVoiceEnabled,
 } from '../audio/voicePlayer';
-import { CardView } from './CardView';
+import { CardSize, CardView } from './CardView';
 import { HistoryModal } from './HistoryModal';
 import { NegotiateModal } from './NegotiateModal';
 import { TributeModal } from './TributeModal';
@@ -55,29 +56,30 @@ function getOpponentAnchors(totalPlayers: number): SeatAnchor[] {
   }
 }
 
+/** Positioned INSIDE the flex-1 arena (below top HUD), so zero overlap with top bar! */
 const ANCHOR_POS_CLASS: Record<Exclude<SeatAnchor, 'bottom'>, string> = {
-  top: 'top-11 left-1/2 -translate-x-1/2',
-  left: 'left-2.5 top-[44%] -translate-y-1/2',
-  right: 'right-2.5 top-[44%] -translate-y-1/2',
-  'top-left': 'top-11 left-[24%] -translate-x-1/2',
-  'top-right': 'top-11 right-[24%] translate-x-1/2',
-  'left-top': 'left-2.5 top-[28%] -translate-y-1/2',
-  'left-bottom': 'left-2.5 top-[58%] -translate-y-1/2',
-  'right-top': 'right-2.5 top-[28%] -translate-y-1/2',
-  'right-bottom': 'right-2.5 top-[58%] -translate-y-1/2',
+  top: 'top-1.5 left-1/2 -translate-x-1/2',
+  left: 'left-2 top-1/2 -translate-y-1/2',
+  right: 'right-2 top-1/2 -translate-y-1/2',
+  'top-left': 'top-1.5 left-[24%] -translate-x-1/2',
+  'top-right': 'top-1.5 right-[24%] translate-x-1/2',
+  'left-top': 'left-2 top-[28%] -translate-y-1/2',
+  'left-bottom': 'left-2 top-[68%] -translate-y-1/2',
+  'right-top': 'right-2 top-[28%] -translate-y-1/2',
+  'right-bottom': 'right-2 top-[68%] -translate-y-1/2',
 };
 
 const FLY_FROM_OFFSET: Record<SeatAnchor, { x: string; y: string }> = {
-  bottom: { x: '0px', y: '140px' },
-  top: { x: '0px', y: '-130px' },
-  left: { x: '-220px', y: '0px' },
-  right: { x: '220px', y: '0px' },
-  'top-left': { x: '-160px', y: '-110px' },
-  'top-right': { x: '160px', y: '-110px' },
-  'left-top': { x: '-220px', y: '-70px' },
-  'left-bottom': { x: '-220px', y: '50px' },
-  'right-top': { x: '220px', y: '-70px' },
-  'right-bottom': { x: '220px', y: '50px' },
+  bottom: { x: '0px', y: '130px' },
+  top: { x: '0px', y: '-120px' },
+  left: { x: '-200px', y: '0px' },
+  right: { x: '200px', y: '0px' },
+  'top-left': { x: '-140px', y: '-100px' },
+  'top-right': { x: '140px', y: '-100px' },
+  'left-top': { x: '-200px', y: '-60px' },
+  'left-bottom': { x: '-200px', y: '45px' },
+  'right-top': { x: '200px', y: '-60px' },
+  'right-bottom': { x: '200px', y: '45px' },
 };
 
 interface ScatteredPlay {
@@ -95,19 +97,18 @@ function seededUnit(seed: number): number {
   return x - Math.floor(x);
 }
 
-function computeScatter(play: TablePlay, anchor: SeatAnchor): ScatteredPlay {
+function computeScatter(play: TablePlay, anchor: SeatAnchor, scale = 1): ScatteredPlay {
   const origin = FLY_FROM_OFFSET[anchor];
   const baseSeed = play.playSeq * 31 + play.combo.cards.length * 7;
-  // Wider organic scatter (~2x area) with casual toss bias from the player's seat
   const biasX = anchor.includes('left') ? -34 : anchor.includes('right') ? 34 : 0;
   const biasY = anchor.includes('top') ? -20 : anchor === 'bottom' ? 20 : 0;
-  const toX = Math.round((seededUnit(baseSeed + 1) - 0.5) * 184 + biasX);
-  const toY = Math.round((seededUnit(baseSeed + 2) - 0.5) * 88 + biasY);
-  const rot = Math.round((seededUnit(baseSeed + 3) - 0.5) * 52); // -26deg .. +26deg
+  const toX = Math.round(((seededUnit(baseSeed + 1) - 0.5) * 184 + biasX) * scale);
+  const toY = Math.round(((seededUnit(baseSeed + 2) - 0.5) * 88 + biasY) * scale);
+  const rot = Math.round((seededUnit(baseSeed + 3) - 0.5) * 52);
 
   const cardTilts = play.combo.cards.map((_, idx) => ({
-    rot: Math.round((seededUnit(baseSeed + 10 + idx * 3) - 0.5) * 24), // -12deg .. +12deg
-    dy: Math.round((seededUnit(baseSeed + 11 + idx * 3) - 0.5) * 18),  // -9px .. +9px
+    rot: Math.round((seededUnit(baseSeed + 10 + idx * 3) - 0.5) * 24),
+    dy: Math.round((seededUnit(baseSeed + 11 + idx * 3) - 0.5) * 16 * scale),
   }));
 
   return {
@@ -128,31 +129,32 @@ function comboBadgeLabel(type: ComboType, interceptKind?: 'CHA' | 'DIAN'): strin
   if (type === 'FOUR_ONE_FOUR') return '🔥 四幺四';
   if (type === 'JOKER_BOMB') return '💣 王炸';
   if (type === 'BOMB') return '💣 炸弹';
-  if (type === 'DOUBLE_STRAIGHT') return '双顺';
+  if (type === 'DOUBLE_STRAIGHT') return '连对';
   if (type === 'STRAIGHT') return '单顺';
   return null;
 }
 
-function OpponentSeat({
+function OpponentBadge({
   player,
-  anchor,
   isTurn,
   isLastActor,
   isTeamMode,
   remainSec,
+  compact = false,
 }: {
   player: PublicPlayer;
-  anchor: Exclude<SeatAnchor, 'bottom'>;
   isTurn: boolean;
   isLastActor: boolean;
   isTeamMode: boolean;
   remainSec: number | null;
+  compact?: boolean;
 }) {
   return (
-    <div className={`absolute z-10 ${ANCHOR_POS_CLASS[anchor]}`}>
+    <div className="flex flex-col items-center">
       <div
         className={[
-          'flex items-center gap-2 rounded-2xl px-2.5 py-1.5 border backdrop-blur-md shadow-lg transition-all min-w-[110px] sm:min-w-[128px]',
+          'flex items-center gap-1.5 rounded-2xl border backdrop-blur-md shadow-lg transition-all',
+          compact ? 'px-2 py-1 min-w-[92px]' : 'px-2.5 py-1.5 min-w-[110px]',
           isTurn
             ? 'bg-amber-500/25 border-amber-400 ring-2 ring-amber-400/60 scale-[1.03]'
             : isLastActor
@@ -160,11 +162,11 @@ function OpponentSeat({
               : 'bg-emerald-950/80 border-emerald-800/80',
         ].join(' ')}
       >
-        {/* Avatar circle with seat number & card count */}
         <div className="relative shrink-0">
           <div
             className={[
-              'w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center font-black text-xs sm:text-sm border-2',
+              'rounded-full flex items-center justify-center font-black border-2',
+              compact ? 'w-7 h-7 text-[10px]' : 'w-9 h-9 text-xs',
               isTeamMode
                 ? player.team === 0
                   ? 'bg-rose-900 border-rose-400 text-rose-100'
@@ -174,16 +176,14 @@ function OpponentSeat({
           >
             {player.seat + 1}号
           </div>
-          {/* Remaining cards badge */}
-          <span className="absolute -bottom-1 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-amber-400 text-emerald-950 font-black text-[11px] flex items-center justify-center shadow">
+          <span className="absolute -bottom-1 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-emerald-950 font-black text-[10px] flex items-center justify-center shadow">
             {player.handCount}
           </span>
         </div>
 
-        {/* Name, team & live action */}
         <div className="min-w-0 flex-1">
-          <div className="text-xs font-bold text-white truncate max-w-[78px]">{player.name}</div>
-          <div className="flex items-center gap-1 mt-0.5 text-[10px]">
+          <div className="text-[11px] font-bold text-white truncate max-w-[68px]">{player.name}</div>
+          <div className="flex items-center gap-1 text-[10px]">
             <span className={player.team === 0 ? 'text-rose-300' : 'text-sky-300'}>
               {isTeamMode ? (player.team === 0 ? '红队' : '蓝队') : `${player.soloScore}分`}
             </span>
@@ -194,22 +194,19 @@ function OpponentSeat({
         </div>
       </div>
 
-      {/* Action speech bubble */}
       {(player.finishedOrder || player.lastAction) && (
-        <div className="mt-1 flex justify-center">
-          <span
-            className={[
-              'px-2 py-0.5 rounded-full text-[11px] font-extrabold shadow',
-              player.finishedOrder
-                ? 'bg-amber-400 text-emerald-950'
-                : player.lastAction?.includes('岔') || player.lastAction?.includes('点')
-                  ? 'bg-rose-500 text-white'
-                  : 'bg-black/60 text-emerald-100 border border-emerald-700/70',
-            ].join(' ')}
-          >
-            {player.finishedOrder ? `🏁 第${player.finishedOrder}名` : player.lastAction}
-          </span>
-        </div>
+        <span
+          className={[
+            'mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-extrabold shadow',
+            player.finishedOrder
+              ? 'bg-amber-400 text-emerald-950'
+              : player.lastAction?.includes('岔') || player.lastAction?.includes('点')
+                ? 'bg-rose-500 text-white'
+                : 'bg-black/60 text-emerald-100 border border-emerald-700/70',
+          ].join(' ')}
+        >
+          {player.finishedOrder ? `🏁 第${player.finishedOrder}名` : player.lastAction}
+        </span>
       )}
     </div>
   );
@@ -219,8 +216,10 @@ export function TableView({ snapshot, send }: TableViewProps) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [hintIndex, setHintIndex] = useState(0);
   const [now, setNow] = useState(Date.now());
-  const [isPortraitMobile, setIsPortraitMobile] = useState(false);
-  const [dismissRotateHint, setDismissRotateHint] = useState(false);
+  const [viewport, setViewport] = useState(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 400,
+    h: typeof window !== 'undefined' ? window.innerHeight : 800,
+  }));
   const [groupSpecials, setGroupSpecials] = useState(true);
   const [customOrder, setCustomOrder] = useState<string[] | null>(null);
   const [draggingCardId, setDraggingCardId] = useState<string | null>(null);
@@ -233,6 +232,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
   const suppressClickRef = useRef(false);
   const [confirmEndGame, setConfirmEndGame] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [isDealingAnim, setIsDealingAnim] = useState(false);
   const lastDealtRoundRef = useRef<number>(0);
   const [tablePile, setTablePile] = useState<ScatteredPlay[]>([]);
@@ -260,24 +260,34 @@ export function TableView({ snapshot, send }: TableViewProps) {
   const me = players.find((p) => p.id === myPlayerId);
   const huiRank = teamProgress?.currentHuiRank ?? null;
 
-  // Detect portrait mobile for gentle landscape recommendation
+  // Responsive orientation & WeChat compact-landscape detection
   useEffect(() => {
-    const check = () => {
-      setIsPortraitMobile(window.innerWidth < 640 && window.innerHeight > window.innerWidth);
+    const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
+    onResize();
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
     };
-    check();
-    window.addEventListener('resize', check);
-    return () => window.removeEventListener('resize', check);
   }, []);
 
-  // Reset selection when my hand shrinks
+  const isPortrait = viewport.h >= viewport.w;
+  const isMobileLandscape = !isPortrait && viewport.h < 520;
+  const handCardSize: CardSize = isPortrait
+    ? 'hand-portrait'
+    : isMobileLandscape
+      ? 'hand-landscape-sm'
+      : 'hand';
+  const tableCardSize: CardSize = isMobileLandscape ? 'table-sm' : 'table';
+
   useEffect(() => {
     const validSet = new Set(myHand.map((c) => c.id));
     setSelectedIds((prev) => prev.filter((id) => validSet.has(id)));
     setHintIndex(0);
   }, [myHand]);
 
-  // Countdown ticker + self-healing SYNC if deadline is overdue by > 1.5s
+  // Countdown ticker + self-healing SYNC
   useEffect(() => {
     if (!deadlineAt) return;
     let synced = false;
@@ -296,10 +306,8 @@ export function TableView({ snapshot, send }: TableViewProps) {
 
   const isMyNormalTurn =
     phase === 'PLAYING' && playSubPhase === 'TURN_NORMAL' && currentTurnPlayerId === myPlayerId;
-
   const canPass = isMyNormalTurn && lastPlay !== null && lastPlay.playerId !== myPlayerId;
 
-  // Available intercept (点/岔) for me right now
   const myIntercepts = useMemo(() => {
     if (
       phase !== 'PLAYING' ||
@@ -319,7 +327,6 @@ export function TableView({ snapshot, send }: TableViewProps) {
     (me?.extendRemaining ?? 0) > 0 &&
     lastPlay !== null;
 
-  // Map every playerId to their seat anchor around the landscape table
   const { opponentEntries, anchorByPlayerId } = useMemo(() => {
     const myIdx = players.findIndex((p) => p.id === myPlayerId);
     const map = new Map<string, SeatAnchor>();
@@ -345,7 +352,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
     [myHand, huiRank, config.enable33568]
   );
 
-  // Clear scattered table pile and custom hand order when starting a new round + play dealing animation
+  // Clear pile & trigger dealing animation on new round
   useEffect(() => {
     setTablePile([]);
     setCustomOrder(null);
@@ -357,7 +364,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
     }
   }, [snapshot.roundNumber]);
 
-  // Accumulate each new play onto the messy table pile + play Mandarin female AI voice
+  // Accumulate scattered pile + AI voice
   useEffect(() => {
     if (!lastPlay) return;
     if (lastPlay.playSeq !== lastSpokenSeqRef.current) {
@@ -367,13 +374,13 @@ export function TableView({ snapshot, send }: TableViewProps) {
     setTablePile((prev) => {
       if (prev.some((item) => item.play.playSeq === lastPlay.playSeq)) return prev;
       const anchor = anchorByPlayerId.get(lastPlay.playerId) ?? 'top';
-      const entry = computeScatter(lastPlay, anchor);
+      const scale = isPortrait ? 0.65 : isMobileLandscape ? 0.65 : 1;
+      const entry = computeScatter(lastPlay, anchor, scale);
       const next = [...prev, entry];
       return next.length > 34 ? next.slice(next.length - 34) : next;
     });
-  }, [lastPlay, anchorByPlayerId]);
+  }, [lastPlay, anchorByPlayerId, isPortrait, isMobileLandscape]);
 
-  // Speak "不出" when a new player passes
   useEffect(() => {
     const count = snapshot.passedPlayerIds.length;
     if (count > lastPassedCountRef.current) {
@@ -382,7 +389,6 @@ export function TableView({ snapshot, send }: TableViewProps) {
     lastPassedCountRef.current = count;
   }, [snapshot.passedPlayerIds.length]);
 
-  // Speak "勾回来啦！" when 勾回来 succeeds
   useEffect(() => {
     if (
       lastRoundSummary?.gouHuiLaiSucceeded &&
@@ -393,7 +399,6 @@ export function TableView({ snapshot, send }: TableViewProps) {
     }
   }, [lastRoundSummary]);
 
-  // Keep customOrder synced with current hand (drop played cards, append newly gained cards)
   const customOrderedHand = useMemo(() => {
     if (!customOrder) return null;
     const map = new Map(myHand.map((c) => [c.id, c]));
@@ -405,16 +410,17 @@ export function TableView({ snapshot, send }: TableViewProps) {
     return ordered;
   }, [customOrder, myHand]);
 
-  // Flat list of currently displayed card IDs (used to seed customOrder when user starts dragging)
-  const currentVisualIds = useMemo(() => {
-    if (customOrderedHand) return customOrderedHand.map((c) => c.id);
+  const flatDisplayCards = useMemo(() => {
+    if (customOrderedHand) return customOrderedHand;
     if (groupSpecials && groupedHand.groups.length > 0) {
-      return [...groupedHand.groups.flatMap((g) => g.cards.map((c) => c.id)), ...groupedHand.rest.map((c) => c.id)];
+      return [...groupedHand.groups.flatMap((g) => g.cards), ...groupedHand.rest];
     }
-    return myHand.map((c) => c.id);
+    return myHand;
   }, [customOrderedHand, groupSpecials, groupedHand, myHand]);
 
-  // Unified mouse + touch drag-to-reorder handler
+  const currentVisualIds = useMemo(() => flatDisplayCards.map((c) => c.id), [flatDisplayCards]);
+
+  // Unified mouse + touch drag-to-reorder
   useEffect(() => {
     const onPointerMove = (e: PointerEvent) => {
       const drag = dragRef.current;
@@ -465,20 +471,13 @@ export function TableView({ snapshot, send }: TableViewProps) {
   }, [currentVisualIds]);
 
   const startCardDrag = (cardId: string, e: React.PointerEvent<HTMLButtonElement>) => {
-    dragRef.current = {
-      cardId,
-      startX: e.clientX,
-      startY: e.clientY,
-      moved: false,
-    };
+    dragRef.current = { cardId, startX: e.clientX, startY: e.clientY, moved: false };
   };
 
   const toggleGroupSelect = (cardIds: string[]) => {
     setSelectedIds((prev) => {
       const allSelected = cardIds.every((id) => prev.includes(id));
-      if (allSelected) {
-        return prev.filter((id) => !cardIds.includes(id));
-      }
+      if (allSelected) return prev.filter((id) => !cardIds.includes(id));
       const next = new Set(prev);
       for (const id of cardIds) next.add(id);
       return [...next];
@@ -506,73 +505,206 @@ export function TableView({ snapshot, send }: TableViewProps) {
 
   const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? '玩家';
 
-  // Dynamic negative margin so all cards stay in one clean Happy Landlord row
-  const handOverlapMargin =
-    myHand.length <= 8
-      ? -18
-      : myHand.length <= 12
-        ? -28
-        : myHand.length <= 16
-          ? -36
-          : myHand.length <= 22
-            ? -44
-            : -50;
+  // Overlap calculation per orientation
+  const getOverlapPx = (countInRow: number): number => {
+    if (isPortrait) {
+      if (countInRow <= 6) return -14;
+      if (countInRow <= 8) return -20;
+      return -25;
+    }
+    if (isMobileLandscape) {
+      if (countInRow <= 10) return -14;
+      if (countInRow <= 15) return -20;
+      if (countInRow <= 22) return -26;
+      return -30;
+    }
+    if (countInRow <= 9) return -20;
+    if (countInRow <= 14) return -30;
+    if (countInRow <= 20) return -38;
+    return -46;
+  };
+
+  // Portrait mode splits into 2 balanced rows when hand > 9 cards
+  const useTwoRows = isPortrait && flatDisplayCards.length > 9;
+  const splitIdx = useTwoRows ? Math.ceil(flatDisplayCards.length / 2) : flatDisplayCards.length;
+  const row1Cards = flatDisplayCards.slice(0, splitIdx);
+  const row2Cards = useTwoRows ? flatDisplayCards.slice(splitIdx) : [];
+
+  const renderCardRow = (cards: Card[]) => {
+    const overlap = getOverlapPx(cards.length);
+    return (
+      <div className="flex items-end justify-center">
+        {cards.map((card, idx) => (
+          <CardView
+            key={card.id}
+            card={card}
+            huiRank={huiRank}
+            size={handCardSize}
+            selected={selectedIds.includes(card.id)}
+            dragging={draggingCardId === card.id}
+            onClick={() => toggleSelect(card.id)}
+            onPointerDown={(e) => startCardDrag(card.id, e)}
+            style={idx === 0 ? undefined : { marginLeft: `${overlap}px` }}
+          />
+        ))}
+      </div>
+    );
+  };
+
+  // Toolbar controls shared between desktop inline bar & mobile dropdown menu
+  const renderToolbarButtons = (inMenu = false) => (
+    <>
+      {(phase === 'ROUND_END' || phase === 'MATCH_END') && (
+        <button
+          type="button"
+          onClick={() => {
+            setMenuOpen(false);
+            setHistoryOpen(true);
+          }}
+          className={[
+            'rounded-lg font-bold border bg-emerald-900/90 text-amber-200 border-emerald-700 hover:bg-emerald-800',
+            inMenu ? 'w-full py-2.5 px-3 text-sm text-left' : 'px-3 py-1.5 text-xs',
+          ].join(' ')}
+        >
+          📜 本局记录
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => {
+          const next = !voiceOn;
+          setVoiceOn(next);
+          setVoiceEnabled(next);
+        }}
+        className={[
+          'rounded-lg font-bold border',
+          inMenu ? 'w-full py-2.5 px-3 text-sm text-left' : 'px-3 py-1.5 text-xs',
+          voiceOn
+            ? 'bg-emerald-700/90 text-white border-emerald-400'
+            : 'bg-slate-800/90 text-slate-300 border-slate-600',
+        ].join(' ')}
+      >
+        {voiceOn ? '🔊 语音: 开' : '🔇 语音: 关'}
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          if (customOrder) {
+            setCustomOrder(null);
+            setGroupSpecials(true);
+          } else {
+            setGroupSpecials((v) => !v);
+          }
+        }}
+        className={[
+          'rounded-lg font-bold border',
+          inMenu ? 'w-full py-2.5 px-3 text-sm text-left' : 'px-3 py-1.5 text-xs',
+          customOrder
+            ? 'bg-cyan-500/85 text-slate-950 border-cyan-200'
+            : groupSpecials
+              ? 'bg-purple-500/85 text-white border-purple-300'
+              : 'bg-emerald-900/80 text-emerald-100 border-emerald-700',
+        ].join(' ')}
+      >
+        {customOrder ? '理牌: 自定义 ↺' : groupSpecials ? '理牌: 优先组牌' : '理牌: 按点数'}
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setMenuOpen(false);
+          send({ type: 'TOGGLE_AUTOPLAY' });
+        }}
+        className={[
+          'rounded-lg font-bold border',
+          inMenu ? 'w-full py-2.5 px-3 text-sm text-left' : 'px-3 py-1.5 text-xs',
+          me?.autoPlay
+            ? 'bg-amber-400 text-emerald-950 border-amber-300'
+            : 'bg-emerald-900/80 text-emerald-100 border-emerald-700',
+        ].join(' ')}
+      >
+        {me?.autoPlay ? '🤖 取消托管' : '🤖 开启托管'}
+      </button>
+      {me?.isHost &&
+        (confirmEndGame ? (
+          <div className={inMenu ? 'flex gap-2 w-full' : 'flex items-center gap-1'}>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmEndGame(false);
+                setMenuOpen(false);
+                send({ type: 'END_GAME' });
+              }}
+              className={[
+                'rounded-lg font-black bg-rose-600 text-white border border-rose-300',
+                inMenu ? 'flex-1 py-2.5 text-sm' : 'px-3 py-1.5 text-xs',
+              ].join(' ')}
+            >
+              确认结束
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmEndGame(false)}
+              className={[
+                'rounded-lg bg-slate-800 text-slate-200 border border-slate-600',
+                inMenu ? 'px-4 py-2.5 text-sm' : 'px-2.5 py-1.5 text-xs',
+              ].join(' ')}
+            >
+              取消
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirmEndGame(true)}
+            className={[
+              'rounded-lg font-bold bg-rose-950/90 text-rose-200 border border-rose-700/80 hover:bg-rose-900',
+              inMenu ? 'w-full py-2.5 px-3 text-sm text-left' : 'px-3 py-1.5 text-xs',
+            ].join(' ')}
+          >
+            ⛔ 结束游戏
+          </button>
+        ))}
+    </>
+  );
 
   return (
     <div className="h-[100dvh] w-screen felt-bg table-oval relative overflow-hidden flex flex-col justify-between">
-      {/* Compact top HUD bar */}
-      <div className="z-20 px-3 py-1.5 flex items-center justify-between bg-black/35 border-b border-emerald-800/60 text-xs shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="font-bold text-amber-300 shrink-0">房 {snapshot.roomId}</span>
+      {/* Top HUD bar (strictly single-row, never overlaps arena below) */}
+      <header className="z-30 px-2.5 sm:px-3 py-1.5 flex items-center justify-between gap-2 bg-black/40 border-b border-emerald-800/70 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <span className="font-extrabold text-amber-300 text-xs shrink-0">房 {snapshot.roomId}</span>
           {config.mode === 'TEAM' && teamProgress ? (
-            <div className="flex items-center gap-1.5 truncate">
-              <span className="px-2.5 py-0.5 rounded-full bg-amber-400 text-emerald-950 font-black text-[11px] shadow">
+            <div className="flex items-center gap-1 sm:gap-1.5 truncate">
+              <span className="px-2 py-0.5 rounded-full bg-amber-400 text-emerald-950 font-black text-[11px] shadow shrink-0">
                 {teamProgress.gouHuiLaiTeam !== null ? '🔥勾回来 ' : ''}
-                打会儿 {formatRank(teamProgress.currentHuiRank)}
+                会儿 {formatRank(teamProgress.currentHuiRank)}
               </span>
-              <span className="px-1.5 py-0.5 rounded bg-rose-950/80 border border-rose-700/60 text-rose-200 text-[11px] font-bold">
+              <span className="px-1.5 py-0.5 rounded bg-rose-950/85 border border-rose-700/60 text-rose-200 text-[11px] font-bold shrink-0">
                 红 {formatRank(teamProgress.levels[0])}
               </span>
-              <span className="px-1.5 py-0.5 rounded bg-sky-950/80 border border-sky-700/60 text-sky-200 text-[11px] font-bold">
+              <span className="px-1.5 py-0.5 rounded bg-sky-950/85 border border-sky-700/60 text-sky-200 text-[11px] font-bold shrink-0">
                 蓝 {formatRank(teamProgress.levels[1])}
               </span>
             </div>
           ) : (
-            <span className="text-emerald-200 font-semibold">第 {snapshot.roundNumber} 场 · 单人</span>
+            <span className="text-emerald-200 text-xs font-semibold truncate">
+              第 {snapshot.roundNumber} 场 · 单人
+            </span>
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Wide desktop toolbar */}
+        <div className="hidden lg:flex items-center gap-2 shrink-0">
           {snapshot.announcements.length > 0 && (
-            <span className="hidden sm:inline-block text-[11px] text-emerald-200/80 max-w-[260px] truncate">
+            <span className="text-xs text-emerald-200/80 max-w-[240px] truncate mr-1">
               {snapshot.announcements[snapshot.announcements.length - 1]}
             </span>
           )}
-          {(phase === 'ROUND_END' || phase === 'MATCH_END') && (
-            <button
-              type="button"
-              onClick={() => setHistoryOpen(true)}
-              className="px-2.5 py-1 rounded-lg text-[11px] font-bold border bg-emerald-900/80 text-amber-200 border-emerald-700 hover:bg-emerald-800"
-            >
-              📜 记录
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              const next = !voiceOn;
-              setVoiceOn(next);
-              setVoiceEnabled(next);
-            }}
-            className={[
-              'px-2.5 py-1 rounded-lg text-[11px] font-bold border',
-              voiceOn
-                ? 'bg-emerald-700/90 text-white border-emerald-400'
-                : 'bg-slate-800/80 text-slate-300 border-slate-600',
-            ].join(' ')}
-          >
-            {voiceOn ? '🔊 语音' : '🔇 静音'}
-          </button>
+          {renderToolbarButtons(false)}
+        </div>
+
+        {/* Compact mobile / tablet toolbar (zero crowding, zero overlap!) */}
+        <div className="flex lg:hidden items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -583,97 +715,81 @@ export function TableView({ snapshot, send }: TableViewProps) {
                 setGroupSpecials((v) => !v);
               }
             }}
-            className={[
-              'px-2.5 py-1 rounded-lg text-[11px] font-bold border',
-              customOrder
-                ? 'bg-cyan-500/85 text-slate-950 border-cyan-200'
-                : groupSpecials
-                  ? 'bg-purple-500/85 text-white border-purple-300'
-                  : 'bg-emerald-900/80 text-emerald-100 border-emerald-700',
-            ].join(' ')}
+            className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-purple-600/85 text-white border border-purple-300/70"
           >
-            {customOrder ? '理牌: 自定义 ↺' : groupSpecials ? '理牌: 优先组牌' : '理牌: 按点数'}
+            {customOrder ? '理牌↺' : groupSpecials ? '组牌' : '点数'}
           </button>
           <button
             type="button"
-            onClick={() => send({ type: 'TOGGLE_AUTOPLAY' })}
-            className={[
-              'px-2.5 py-1 rounded-lg text-[11px] font-bold border',
-              me?.autoPlay
-                ? 'bg-amber-400 text-emerald-950 border-amber-300'
-                : 'bg-emerald-900/80 text-emerald-100 border-emerald-700',
-            ].join(' ')}
+            onClick={() => setMenuOpen((v) => !v)}
+            className="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-emerald-800/90 text-white border border-emerald-500/70"
           >
-            {me?.autoPlay ? '取消托管' : '托管'}
+            ⚙ 菜单
           </button>
-          {me?.isHost && (
-            confirmEndGame ? (
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConfirmEndGame(false);
-                    send({ type: 'END_GAME' });
-                  }}
-                  className="px-2.5 py-1 rounded-lg text-[11px] font-black bg-rose-600 text-white border border-rose-300"
-                >
-                  确认结束
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmEndGame(false)}
-                  className="px-2 py-1 rounded-lg text-[11px] bg-slate-800 text-slate-200 border border-slate-600"
-                >
-                  取消
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmEndGame(true)}
-                className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-950/80 text-rose-200 border border-rose-700/80 hover:bg-rose-900"
-              >
-                结束游戏
-              </button>
-            )
-          )}
         </div>
-      </div>
+      </header>
 
-      {/* Gentle landscape hint on narrow portrait phones */}
-      {isPortraitMobile && !dismissRotateHint && (
-        <div className="z-20 bg-amber-400/95 text-emerald-950 px-3 py-1 text-xs font-bold flex items-center justify-between">
-          <span>📱 建议将手机横屏，体验经典欢乐斗地主大牌视野</span>
-          <button
-            type="button"
-            onClick={() => setDismissRotateHint(true)}
-            className="ml-2 px-1.5 py-0.5 rounded bg-emerald-950/15 text-[11px]"
+      {/* Mobile dropdown menu */}
+      {menuOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/40 lg:hidden"
+          onClick={() => setMenuOpen(false)}
+        >
+          <div
+            className="absolute top-12 right-3 w-52 bg-emerald-950 border border-emerald-600 rounded-2xl p-3 space-y-2 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
           >
-            知道了
-          </button>
+            {renderToolbarButtons(true)}
+          </div>
         </div>
       )}
 
-      {/* Opponent seats positioned around the oval table */}
-      {opponentEntries.map(({ player, anchor }) => (
-        <OpponentSeat
-          key={player.id}
-          player={player}
-          anchor={anchor}
-          isTurn={currentTurnPlayerId === player.id && playSubPhase === 'TURN_NORMAL'}
-          isLastActor={lastPlay?.playerId === player.id}
-          isTeamMode={config.mode === 'TEAM'}
-          remainSec={remainSec}
-        />
-      ))}
+      {/* Portrait mode: dedicated opponent strip right below header (guaranteed zero overlap!) */}
+      {isPortrait && (
+        <div className="z-10 px-2 pt-2 pb-1 shrink-0">
+          <div
+            className={[
+              'grid gap-1.5 justify-items-center',
+              opponentEntries.length <= 3 ? 'grid-cols-3' : 'grid-cols-3',
+            ].join(' ')}
+          >
+            {opponentEntries.map(({ player }) => (
+              <OpponentBadge
+                key={player.id}
+                player={player}
+                isTurn={currentTurnPlayerId === player.id && playSubPhase === 'TURN_NORMAL'}
+                isLastActor={lastPlay?.playerId === player.id}
+                isTeamMode={config.mode === 'TEAM'}
+                remainSec={remainSec}
+                compact
+              />
+            ))}
+          </div>
+        </div>
+      )}
 
-      {/* Center table play zone (with seat-origin flying animation) */}
-      <div className="flex-1 flex flex-col items-center justify-center px-24 sm:px-36 pb-2 min-h-0 relative pointer-events-none">
-        {/* Turn / Intercept status pill */}
-        <div className="mb-2 flex items-center gap-2">
+      {/* Main Arena (flex-1 min-h-0): holds landscape opponents + center scattered pile + dealing animation */}
+      <div className="relative flex-1 min-h-0 flex flex-col items-center justify-center px-3">
+        {/* Landscape mode: opponent seats positioned cleanly INSIDE arena (never colliding with header!) */}
+        {!isPortrait &&
+          opponentEntries.map(({ player, anchor }) => (
+            <div key={player.id} className={`absolute z-10 ${ANCHOR_POS_CLASS[anchor]}`}>
+              <OpponentBadge
+                player={player}
+                isTurn={currentTurnPlayerId === player.id && playSubPhase === 'TURN_NORMAL'}
+                isLastActor={lastPlay?.playerId === player.id}
+                isTeamMode={config.mode === 'TEAM'}
+                remainSec={remainSec}
+                compact={isMobileLandscape}
+              />
+            </div>
+          ))}
+
+        {/* Status / turn / intercept pill */}
+        <div className="z-20 mb-1 flex flex-wrap items-center justify-center gap-1.5 pointer-events-none">
           {playSubPhase === 'INTERCEPT_WINDOW' && (
             <span className="px-3 py-1 rounded-full bg-amber-400/25 border border-amber-400 text-amber-200 text-xs font-extrabold animate-pulse">
-              ⚡ 抢点/岔窗口 {remainSec !== null ? `${remainSec}s` : ''}
+              ⚡ 抢岔窗口 {remainSec !== null ? `${remainSec}s` : ''}
             </span>
           )}
           {playSubPhase === 'INTERCEPT_CHAIN' && (
@@ -682,7 +798,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
             </span>
           )}
           {playSubPhase === 'TURN_NORMAL' && currentTurnPlayerId && (
-            <span className="px-3 py-0.5 rounded-full bg-black/45 border border-emerald-700/80 text-emerald-100 text-xs font-semibold">
+            <span className="px-3 py-0.5 rounded-full bg-black/50 border border-emerald-700/80 text-emerald-100 text-xs font-semibold">
               {currentTurnPlayerId === myPlayerId
                 ? '轮到你出牌'
                 : `${nameOf(currentTurnPlayerId)} 思考中`}
@@ -696,13 +812,11 @@ export function TableView({ snapshot, send }: TableViewProps) {
           )}
         </div>
 
-        {/* Scattered pile of played cards (new plays fly in and highlight brightly over faded old cards) */}
-        <div className="relative w-full flex-1 flex items-center justify-center min-h-[130px] sm:min-h-[160px]">
-          {/* Dealing animation: center card deck shooting cards rapidly clockwise to every seat */}
+        {/* Scattered pile + Dealing animation */}
+        <div className="relative w-full flex-1 flex items-center justify-center min-h-[96px] pointer-events-none">
           {isDealingAnim && (
             <div className="absolute inset-0 z-40 flex items-center justify-center pointer-events-none">
-              {/* Center stacked deck */}
-              <div className="relative w-14 h-20 sm:w-16 sm:h-24">
+              <div className="relative w-12 h-18 sm:w-16 sm:h-24">
                 <div className="absolute inset-0 translate-x-1 translate-y-1 rounded-lg card-back border-2 border-white/80 shadow-xl" />
                 <div className="absolute inset-0 translate-x-0.5 translate-y-0.5 rounded-lg card-back border-2 border-white/85 shadow-xl" />
                 <div className="absolute inset-0 rounded-lg card-back border-2 border-amber-300 shadow-2xl flex items-center justify-center">
@@ -782,7 +896,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
                   </div>
                 )}
 
-                <div className="flex items-center justify-center -space-x-5 sm:-space-x-6">
+                <div className="flex items-center justify-center -space-x-4 sm:-space-x-5">
                   {entry.play.combo.cards.map((c, cIdx) => {
                     const tilt = entry.cardTilts[cIdx] ?? { rot: 0, dy: 0 };
                     return (
@@ -790,7 +904,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
                         key={c.id}
                         card={c}
                         huiRank={huiRank}
-                        size="table"
+                        size={tableCardSize}
                         style={{
                           transform: `rotate(${tilt.rot}deg) translateY(${tilt.dy}px)`,
                         }}
@@ -810,10 +924,20 @@ export function TableView({ snapshot, send }: TableViewProps) {
         </div>
       </div>
 
-      {/* Bottom player area (Happy Landlord style: action buttons floating right above large single-row hand) */}
-      <div className="z-20 flex flex-col items-center pb-2 sm:pb-3 pt-1 bg-gradient-to-t from-black/55 via-black/25 to-transparent shrink-0">
-        {/* Action controls row (including intercept/extend when available) */}
-        <div className="flex items-center justify-center gap-2 sm:gap-3 mb-2 sm:mb-3 px-3">
+      {/* Bottom player zone: generous thumb-friendly action buttons + adaptive 1-row or 2-row hand */}
+      <div
+        className={[
+          'z-20 flex flex-col items-center bg-gradient-to-t from-black/65 via-black/30 to-transparent shrink-0',
+          isMobileLandscape ? 'pb-1.5 pt-0.5' : 'pb-3 pt-1',
+        ].join(' ')}
+      >
+        {/* Larger, comfortable action buttons (never overlapping top or cards) */}
+        <div
+          className={[
+            'flex items-center justify-center gap-2.5 sm:gap-3.5 px-3 w-full max-w-md',
+            isMobileLandscape ? 'mb-1.5 min-h-[40px]' : 'mb-2.5 min-h-[46px]',
+          ].join(' ')}
+        >
           {myIntercepts.length > 0 && lastPlay && (
             <>
               <button
@@ -825,7 +949,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
                     cardIds: myIntercepts[0].map((c) => c.id),
                   })
                 }
-                className="px-5 py-2 rounded-full bg-rose-500 hover:bg-rose-400 active:scale-95 text-white font-black text-sm shadow-lg shadow-rose-950/60 border border-rose-300"
+                className="min-h-[44px] px-6 py-2 rounded-full bg-rose-500 hover:bg-rose-400 active:scale-95 text-white font-black text-base shadow-lg shadow-rose-950/60 border border-rose-300"
               >
                 ⚡ {lastPlay.combo.type === 'SINGLE' ? '岔！' : '点！'}
               </button>
@@ -833,7 +957,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
                 <button
                   type="button"
                   onClick={() => send({ type: 'EXTEND_INTERCEPT', playSeq: lastPlay.playSeq })}
-                  className="px-3.5 py-2 rounded-full bg-amber-400 hover:bg-amber-300 active:scale-95 text-emerald-950 font-extrabold text-xs shadow-lg"
+                  className="min-h-[44px] px-4 py-2 rounded-full bg-amber-400 hover:bg-amber-300 active:scale-95 text-emerald-950 font-extrabold text-sm shadow-lg"
                 >
                   ⏱ 延长{config.extendSec}s ({me?.extendRemaining})
                 </button>
@@ -850,14 +974,20 @@ export function TableView({ snapshot, send }: TableViewProps) {
                   setSelectedIds([]);
                   send({ type: 'PASS' });
                 }}
-                className="px-5 sm:px-7 py-2 rounded-full bg-slate-800/90 hover:bg-slate-700 border border-slate-500 disabled:opacity-35 text-white font-extrabold text-sm shadow-lg active:scale-95"
+                className={[
+                  'flex-1 max-w-[112px] rounded-full bg-slate-800/95 hover:bg-slate-700 border border-slate-500 disabled:opacity-35 text-white font-extrabold shadow-lg active:scale-95',
+                  isMobileLandscape ? 'min-h-[40px] text-sm' : 'min-h-[46px] text-base',
+                ].join(' ')}
               >
                 不出
               </button>
               <button
                 type="button"
                 onClick={handleHint}
-                className="px-5 sm:px-7 py-2 rounded-full bg-sky-500 hover:bg-sky-400 text-white font-extrabold text-sm shadow-lg active:scale-95 border border-sky-300"
+                className={[
+                  'flex-1 max-w-[112px] rounded-full bg-sky-500 hover:bg-sky-400 text-white font-extrabold shadow-lg active:scale-95 border border-sky-300',
+                  isMobileLandscape ? 'min-h-[40px] text-sm' : 'min-h-[46px] text-base',
+                ].join(' ')}
               >
                 提示
               </button>
@@ -865,7 +995,10 @@ export function TableView({ snapshot, send }: TableViewProps) {
                 type="button"
                 disabled={selectedIds.length === 0}
                 onClick={handlePlay}
-                className="px-6 sm:px-8 py-2 rounded-full bg-amber-400 hover:bg-amber-300 disabled:opacity-35 text-emerald-950 font-black text-sm shadow-lg active:scale-95 border border-amber-200"
+                className={[
+                  'flex-[1.25] max-w-[150px] rounded-full bg-amber-400 hover:bg-amber-300 disabled:opacity-35 text-emerald-950 font-black shadow-lg active:scale-95 border border-amber-200',
+                  isMobileLandscape ? 'min-h-[40px] text-sm' : 'min-h-[46px] text-base',
+                ].join(' ')}
               >
                 出牌 {selectedIds.length > 0 ? `(${selectedIds.length})` : ''}
               </button>
@@ -873,11 +1006,36 @@ export function TableView({ snapshot, send }: TableViewProps) {
           )}
         </div>
 
-        {/* My player badge + single-row overlapping large hand */}
-        <div className="w-full flex items-end justify-center px-3 gap-3">
-          {/* My avatar badge on bottom-left (classic Happy Landlord position) */}
-          {me && (
-            <div className="hidden sm:flex items-center gap-2 bg-emerald-950/85 border border-emerald-700/80 rounded-2xl px-3 py-2 shrink-0 mb-2 shadow-lg">
+        {/* Quick one-tap group pills in portrait 2-row mode (so players can still 1-tap select 33568/414/straights!) */}
+        {useTwoRows && !customOrderedHand && groupSpecials && groupedHand.groups.length > 0 && (
+          <div className="flex flex-wrap justify-center gap-1.5 px-3 mb-1.5">
+            {groupedHand.groups.map((grp, gIdx) => {
+              const grpIds = grp.cards.map((c) => c.id);
+              const allSelected = grpIds.every((id) => selectedIds.includes(id));
+              return (
+                <button
+                  key={`${grp.kind}-${gIdx}`}
+                  type="button"
+                  onClick={() => toggleGroupSelect(grpIds)}
+                  className={[
+                    'px-2.5 py-1 rounded-full text-xs font-black border shadow',
+                    allSelected
+                      ? 'bg-amber-400 text-emerald-950 border-amber-200'
+                      : 'bg-purple-600/90 text-white border-purple-300',
+                  ].join(' ')}
+                >
+                  {grp.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Hand cards area */}
+        <div className="w-full flex items-end justify-center px-2 gap-2.5">
+          {/* Desktop / Tablet my avatar badge */}
+          {me && !isPortrait && !isMobileLandscape && (
+            <div className="hidden md:flex items-center gap-2 bg-emerald-950/85 border border-emerald-700/80 rounded-2xl px-3 py-2 shrink-0 mb-2 shadow-lg">
               <div
                 className={[
                   'w-10 h-10 rounded-full flex items-center justify-center font-black text-sm border-2',
@@ -899,107 +1057,89 @@ export function TableView({ snapshot, send }: TableViewProps) {
             </div>
           )}
 
-          {/* Large overlapping single-row hand (drag any card to reorder freely, or auto-group 33568/414/straights) */}
-          <div className="flex-1 flex justify-center overflow-x-auto pt-7 pb-1 px-2">
-            {customOrderedHand ? (
-              <div className="flex items-end">
-                {customOrderedHand.map((card, idx) => (
-                  <CardView
-                    key={card.id}
-                    card={card}
-                    huiRank={huiRank}
-                    size="hand"
-                    selected={selectedIds.includes(card.id)}
-                    dragging={draggingCardId === card.id}
-                    onClick={() => toggleSelect(card.id)}
-                    onPointerDown={(e) => startCardDrag(card.id, e)}
-                    style={idx === 0 ? undefined : { marginLeft: `${handOverlapMargin}px` }}
-                  />
-                ))}
-              </div>
-            ) : groupSpecials && groupedHand.groups.length > 0 ? (
-              <div className="flex items-end gap-3">
-                {groupedHand.groups.map((grp, gIdx) => {
-                  const grpIds = grp.cards.map((c) => c.id);
-                  const allSelected = grpIds.every((id) => selectedIds.includes(id));
-                  const isSuper = grp.kind === '33568' || grp.kind === '414';
-                  return (
-                    <div key={`${grp.kind}-${gIdx}`} className="relative flex items-end">
-                      <button
-                        type="button"
-                        onClick={() => toggleGroupSelect(grpIds)}
-                        className={[
-                          'absolute -top-6 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap px-2 py-0.5 rounded-full text-[10px] font-black shadow border transition',
-                          allSelected
-                            ? 'bg-amber-400 text-emerald-950 border-amber-200'
-                            : isSuper
-                              ? 'bg-purple-600/90 text-white border-purple-300 hover:bg-purple-500'
-                              : 'bg-teal-600/90 text-white border-teal-300 hover:bg-teal-500',
-                        ].join(' ')}
-                      >
-                        {grp.label}
-                      </button>
-                      <div
-                        className={[
-                          'flex items-end rounded-xl ring-2 p-0.5',
-                          isSuper ? 'ring-purple-400/60 bg-purple-950/30' : 'ring-teal-400/60 bg-teal-950/30',
-                        ].join(' ')}
-                      >
-                        {grp.cards.map((card, idx) => (
-                          <CardView
-                            key={card.id}
-                            card={card}
-                            huiRank={huiRank}
-                            size="hand"
-                            selected={selectedIds.includes(card.id)}
-                            dragging={draggingCardId === card.id}
-                            onClick={() => toggleSelect(card.id)}
-                            onPointerDown={(e) => startCardDrag(card.id, e)}
-                            style={idx === 0 ? undefined : { marginLeft: `${Math.max(handOverlapMargin, -36)}px` }}
-                          />
-                        ))}
+          {useTwoRows ? (
+            <div className="w-full flex flex-col items-center gap-2 pt-3 pb-1">
+              {renderCardRow(row1Cards)}
+              {renderCardRow(row2Cards)}
+            </div>
+          ) : (
+            <div
+              className={[
+                'flex-1 flex justify-center overflow-x-auto px-2 pb-1',
+                isMobileLandscape ? 'pt-4' : 'pt-6',
+              ].join(' ')}
+            >
+              {!customOrderedHand && groupSpecials && groupedHand.groups.length > 0 ? (
+                <div className="flex items-end gap-2.5">
+                  {groupedHand.groups.map((grp, gIdx) => {
+                    const grpIds = grp.cards.map((c) => c.id);
+                    const allSelected = grpIds.every((id) => selectedIds.includes(id));
+                    const isSuper = grp.kind === '33568' || grp.kind === '414';
+                    return (
+                      <div key={`${grp.kind}-${gIdx}`} className="relative flex items-end">
+                        <button
+                          type="button"
+                          onClick={() => toggleGroupSelect(grpIds)}
+                          className={[
+                            'absolute -top-5 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap px-2 py-0.5 rounded-full text-[10px] font-black shadow border transition',
+                            allSelected
+                              ? 'bg-amber-400 text-emerald-950 border-amber-200'
+                              : isSuper
+                                ? 'bg-purple-600/90 text-white border-purple-300'
+                                : 'bg-teal-600/90 text-white border-teal-300',
+                          ].join(' ')}
+                        >
+                          {grp.label}
+                        </button>
+                        <div
+                          className={[
+                            'flex items-end rounded-xl ring-2 p-0.5',
+                            isSuper ? 'ring-purple-400/60 bg-purple-950/30' : 'ring-teal-400/60 bg-teal-950/30',
+                          ].join(' ')}
+                        >
+                          {grp.cards.map((card, idx) => (
+                            <CardView
+                              key={card.id}
+                              card={card}
+                              huiRank={huiRank}
+                              size={handCardSize}
+                              selected={selectedIds.includes(card.id)}
+                              dragging={draggingCardId === card.id}
+                              onClick={() => toggleSelect(card.id)}
+                              onPointerDown={(e) => startCardDrag(card.id, e)}
+                              style={
+                                idx === 0
+                                  ? undefined
+                                  : { marginLeft: `${Math.max(getOverlapPx(myHand.length), -30)}px` }
+                              }
+                            />
+                          ))}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
 
-                {groupedHand.rest.length > 0 && (
-                  <div className="flex items-end">
-                    {groupedHand.rest.map((card, idx) => (
-                      <CardView
-                        key={card.id}
-                        card={card}
-                        huiRank={huiRank}
-                        size="hand"
-                        selected={selectedIds.includes(card.id)}
-                        dragging={draggingCardId === card.id}
-                        onClick={() => toggleSelect(card.id)}
-                        onPointerDown={(e) => startCardDrag(card.id, e)}
-                        style={idx === 0 ? undefined : { marginLeft: `${handOverlapMargin}px` }}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="flex items-end">
-                {myHand.map((card, idx) => (
-                  <CardView
-                    key={card.id}
-                    card={card}
-                    huiRank={huiRank}
-                    size="hand"
-                    selected={selectedIds.includes(card.id)}
-                    dragging={draggingCardId === card.id}
-                    onClick={() => toggleSelect(card.id)}
-                    onPointerDown={(e) => startCardDrag(card.id, e)}
-                    style={idx === 0 ? undefined : { marginLeft: `${handOverlapMargin}px` }}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
+                  {groupedHand.rest.length > 0 && renderCardRow(groupedHand.rest)}
+                </div>
+              ) : (
+                renderCardRow(flatDisplayCards)
+              )}
+            </div>
+          )}
         </div>
+
+        {/* Compact portrait self info footer */}
+        {isPortrait && me && (
+          <div className="w-full px-3 pt-1 flex items-center justify-between text-[11px] text-emerald-200/90">
+            <span>
+              {me.seat + 1}号 {me.name} ·{' '}
+              <strong className={me.team === 0 ? 'text-rose-300' : 'text-sky-300'}>
+                {config.mode === 'TEAM' ? (me.team === 0 ? '红队' : '蓝队') : `${me.soloScore}分`}
+              </strong>
+            </span>
+            <span>手牌 {myHand.length} 张 · 可拖拽排序</span>
+          </div>
+        )}
       </div>
 
       {/* Overlays */}

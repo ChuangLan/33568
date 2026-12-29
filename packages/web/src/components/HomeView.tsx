@@ -33,7 +33,7 @@ export function HomeView({ connected, send }: HomeViewProps) {
       <div className="w-full max-w-sm bg-emerald-950/75 backdrop-blur border border-emerald-700/60 rounded-2xl p-6 shadow-2xl space-y-5">
         <div className="text-center space-y-1">
           <div className="inline-block px-3 py-1 rounded-full bg-amber-400/20 text-amber-300 text-xs font-semibold">
-            微信 H5 联机 · 经典横屏牌桌
+            微信 H5 联机 · 横竖屏自适应
           </div>
           <h1 className="text-2xl font-extrabold tracking-tight text-white">33568 多人扑克</h1>
           <p className="text-xs text-emerald-300/80">点/岔插队 · 四幺四 · 三三五六八 · 会儿升级与勾回来</p>
