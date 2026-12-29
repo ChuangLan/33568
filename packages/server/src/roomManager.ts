@@ -191,15 +191,23 @@ export class RoomManager {
     };
   }
 
-  getHistoryById(id: string): RoomHistoryRecord | null {
+  getHistoryById(
+    id: string,
+    isAdmin = false
+  ): { record: RoomHistoryRecord | null; blockedMidGame?: boolean } {
     // Check live rooms first (by roomId or historyRecordId)
     for (const room of this.rooms.values()) {
       if (room.roomId === id.toUpperCase() || room.historyRecordId === id) {
-        return room.exportHistoryRecord('ACTIVE');
+        const isInProgress =
+          room.phase !== 'LOBBY' && room.phase !== 'ROUND_END' && room.phase !== 'MATCH_END';
+        if (isInProgress && !isAdmin) {
+          return { record: null, blockedMidGame: true };
+        }
+        return { record: room.exportHistoryRecord('ACTIVE') };
       }
     }
     // Otherwise load from persisted 60-day HistoryStore
-    return this.historyStore.get(id);
+    return { record: this.historyStore.get(id) };
   }
 
   handleMessage(ws: WebSocket, msg: ClientMessage): void {

@@ -68,6 +68,11 @@ describe('Admin room limits, 1-hour idle auto-close & 60-day history store', () 
     const leader = room.players.find((p) => p.id === leaderId)!;
     room.handlePlayCards(leaderId, [leader.hand[0].id]);
 
+    // Anti-card-counting: mid-round snapshot hides history and non-admin API is blocked
+    expect(room.projectForPlayer(hostId).recentHistory).toEqual([]);
+    expect(mgr.getHistoryById(room.historyRecordId, false).blockedMidGame).toBe(true);
+    expect(mgr.getHistoryById(room.historyRecordId, true).record).not.toBeNull();
+
     // Simulate 1 hour + 1 second idle
     const futureNow = room.lastActivityAt + oneHourMs + 1000;
     const closed = mgr.sweepIdleRooms(futureNow);

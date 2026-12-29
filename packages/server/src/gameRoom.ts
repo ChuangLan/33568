@@ -1573,7 +1573,11 @@ export class GameRoom {
       negotiate: negotiatePublic,
       lastRoundSummary: this.lastRoundSummary,
       announcements: [...this.announcements],
-      recentHistory: this.historyEvents.slice(-150),
+      // Anti-card-counting: only expose play history after round/match ends or in lobby
+      recentHistory:
+        this.phase === 'ROUND_END' || this.phase === 'MATCH_END' || this.phase === 'LOBBY'
+          ? this.historyEvents.slice(-200)
+          : [],
     };
   }
 

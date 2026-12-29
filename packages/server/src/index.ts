@@ -69,9 +69,13 @@ async function main() {
     };
   });
 
-  // --- Public History Export API (by roomId or recordId) ---
+  // --- Public History Export API (by roomId or recordId; blocked mid-round for non-admins) ---
   app.get<{ Params: { id: string }; Querystring: { format?: string } }>('/api/history/:id', async (req, reply) => {
-    const record = roomManager.getHistoryById(req.params.id);
+    const isAdmin = String(req.headers['x-admin-password'] ?? '') === ADMIN_PASSWORD;
+    const { record, blockedMidGame } = roomManager.getHistoryById(req.params.id, isAdmin);
+    if (blockedMidGame) {
+      return reply.code(403).send({ error: '对局进行中不可查看历史记录，请在对局结束后查看' });
+    }
     if (!record) {
       return reply.code(404).send({ error: '未找到该对局历史记录' });
     }
