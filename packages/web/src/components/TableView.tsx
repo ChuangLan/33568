@@ -56,7 +56,7 @@ function getOpponentAnchors(totalPlayers: number): SeatAnchor[] {
   }
 }
 
-/** Positioned INSIDE the flex-1 arena (below top HUD), so zero overlap with top bar! */
+/** Landscape: positioned INSIDE the flex-1 arena (below top HUD), zero overlap with top bar */
 const ANCHOR_POS_CLASS: Record<Exclude<SeatAnchor, 'bottom'>, string> = {
   top: 'top-1.5 left-1/2 -translate-x-1/2',
   left: 'left-2 top-1/2 -translate-y-1/2',
@@ -67,6 +67,19 @@ const ANCHOR_POS_CLASS: Record<Exclude<SeatAnchor, 'bottom'>, string> = {
   'left-bottom': 'left-2 top-[68%] -translate-y-1/2',
   'right-top': 'right-2 top-[28%] -translate-y-1/2',
   'right-bottom': 'right-2 top-[68%] -translate-y-1/2',
+};
+
+/** Portrait: teammate at top-center, opponents stepped down around upper 1/4 on left/right so teams are clearly separated without blocking center pile */
+const PORTRAIT_ANCHOR_POS_CLASS: Record<Exclude<SeatAnchor, 'bottom'>, string> = {
+  top: 'top-1.5 left-1/2 -translate-x-1/2',
+  left: 'left-2 top-[24%] -translate-y-1/2',
+  right: 'right-2 top-[24%] -translate-y-1/2',
+  'top-left': 'top-1.5 left-2',
+  'top-right': 'top-1.5 right-2',
+  'left-top': 'left-2 top-[22%] -translate-y-1/2',
+  'left-bottom': 'left-2 top-[46%] -translate-y-1/2',
+  'right-top': 'right-2 top-[22%] -translate-y-1/2',
+  'right-bottom': 'right-2 top-[46%] -translate-y-1/2',
 };
 
 const FLY_FROM_OFFSET: Record<SeatAnchor, { x: string; y: string }> = {
@@ -745,46 +758,29 @@ export function TableView({ snapshot, send }: TableViewProps) {
         </div>
       )}
 
-      {/* Portrait mode: dedicated opponent strip right below header (guaranteed zero overlap!) */}
-      {isPortrait && (
-        <div className="z-10 px-2 pt-2 pb-1 shrink-0">
+      {/* Main Arena (flex-1 min-h-0): holds all opponents (portrait diamond / landscape oval) + center scattered pile + dealing animation */}
+      <div
+        className={[
+          'relative flex-1 min-h-0 flex flex-col items-center justify-center px-3',
+          isPortrait ? 'pt-14' : '',
+        ].join(' ')}
+      >
+        {/* Opponent seats positioned cleanly INSIDE arena (never colliding with header) */}
+        {opponentEntries.map(({ player, anchor }) => (
           <div
-            className={[
-              'grid gap-1.5 justify-items-center',
-              opponentEntries.length <= 3 ? 'grid-cols-3' : 'grid-cols-3',
-            ].join(' ')}
+            key={player.id}
+            className={`absolute z-10 ${isPortrait ? PORTRAIT_ANCHOR_POS_CLASS[anchor] : ANCHOR_POS_CLASS[anchor]}`}
           >
-            {opponentEntries.map(({ player }) => (
-              <OpponentBadge
-                key={player.id}
-                player={player}
-                isTurn={currentTurnPlayerId === player.id && playSubPhase === 'TURN_NORMAL'}
-                isLastActor={lastPlay?.playerId === player.id}
-                isTeamMode={config.mode === 'TEAM'}
-                remainSec={remainSec}
-                compact
-              />
-            ))}
+            <OpponentBadge
+              player={player}
+              isTurn={currentTurnPlayerId === player.id && playSubPhase === 'TURN_NORMAL'}
+              isLastActor={lastPlay?.playerId === player.id}
+              isTeamMode={config.mode === 'TEAM'}
+              remainSec={remainSec}
+              compact={isPortrait || isMobileLandscape}
+            />
           </div>
-        </div>
-      )}
-
-      {/* Main Arena (flex-1 min-h-0): holds landscape opponents + center scattered pile + dealing animation */}
-      <div className="relative flex-1 min-h-0 flex flex-col items-center justify-center px-3">
-        {/* Landscape mode: opponent seats positioned cleanly INSIDE arena (never colliding with header!) */}
-        {!isPortrait &&
-          opponentEntries.map(({ player, anchor }) => (
-            <div key={player.id} className={`absolute z-10 ${ANCHOR_POS_CLASS[anchor]}`}>
-              <OpponentBadge
-                player={player}
-                isTurn={currentTurnPlayerId === player.id && playSubPhase === 'TURN_NORMAL'}
-                isLastActor={lastPlay?.playerId === player.id}
-                isTeamMode={config.mode === 'TEAM'}
-                remainSec={remainSec}
-                compact={isMobileLandscape}
-              />
-            </div>
-          ))}
+        ))}
 
         {/* Status / turn / intercept pill */}
         <div className="z-20 mb-1 flex flex-wrap items-center justify-center gap-1.5 pointer-events-none">
