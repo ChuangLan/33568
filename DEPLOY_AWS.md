@@ -24,7 +24,7 @@ newgrp docker
 
 ## 第 3 步：拉取代码并一键启动
 ```bash
-git clone https://github.com/guyuelulin-max/33568.git
+git clone https://github.com/ChuangLan/33568.git
 cd 33568
 
 # 配置你的域名
