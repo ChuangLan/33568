@@ -49,3 +49,35 @@ html, body, #root {
 .animate-bomb-pulse {
   animation: bombPulse 600ms ease-out 1;
 }
+
+@keyframes dealCardFly {
+  0% {
+    opacity: 0;
+    transform: translate(0px, 0px) rotate(0deg) scale(0.95);
+  }
+  12% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--deal-x, 0px), var(--deal-y, 140px)) rotate(var(--deal-rot, 18deg)) scale(0.68);
+  }
+}
+
+.animate-deal-fly {
+  animation: dealCardFly 340ms cubic-bezier(0.25, 0.9, 0.35, 1) both;
+}
+
+.card-back {
+  background: repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.08) 0px,
+      rgba(255, 255, 255, 0.08) 3px,
+      transparent 3px,
+      transparent 7px
+    ),
+    linear-gradient(135deg, #1d4ed8 0%, #1e3a8a 60%, #172554 100%);
+}

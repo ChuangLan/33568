@@ -233,6 +233,8 @@ export function TableView({ snapshot, send }: TableViewProps) {
   const suppressClickRef = useRef(false);
   const [confirmEndGame, setConfirmEndGame] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [isDealingAnim, setIsDealingAnim] = useState(false);
+  const lastDealtRoundRef = useRef<number>(0);
   const [tablePile, setTablePile] = useState<ScatteredPlay[]>([]);
   const [voiceOn, setVoiceOn] = useState(() => isVoiceEnabled());
   const lastSpokenSeqRef = useRef<number>(0);
@@ -343,10 +345,16 @@ export function TableView({ snapshot, send }: TableViewProps) {
     [myHand, huiRank, config.enable33568]
   );
 
-  // Clear scattered table pile and custom hand order when starting a new round
+  // Clear scattered table pile and custom hand order when starting a new round + play dealing animation
   useEffect(() => {
     setTablePile([]);
     setCustomOrder(null);
+    if (snapshot.roundNumber > 0 && snapshot.roundNumber !== lastDealtRoundRef.current) {
+      lastDealtRoundRef.current = snapshot.roundNumber;
+      setIsDealingAnim(true);
+      const t = window.setTimeout(() => setIsDealingAnim(false), 1150);
+      return () => window.clearTimeout(t);
+    }
   }, [snapshot.roundNumber]);
 
   // Accumulate each new play onto the messy table pile + play Mandarin female AI voice
@@ -688,9 +696,44 @@ export function TableView({ snapshot, send }: TableViewProps) {
           )}
         </div>
 
-        {/* Scattered pile of played cards (new plays fly in and layer on top of older ones) */}
+        {/* Scattered pile of played cards (new plays fly in and highlight brightly over faded old cards) */}
         <div className="relative w-full flex-1 flex items-center justify-center min-h-[130px] sm:min-h-[160px]">
-          {tablePile.length === 0 && !lastPlay && (
+          {/* Dealing animation: center card deck shooting cards rapidly clockwise to every seat */}
+          {isDealingAnim && (
+            <div className="absolute inset-0 z-40 flex items-center justify-center pointer-events-none">
+              {/* Center stacked deck */}
+              <div className="relative w-14 h-20 sm:w-16 sm:h-24">
+                <div className="absolute inset-0 translate-x-1 translate-y-1 rounded-lg card-back border-2 border-white/80 shadow-xl" />
+                <div className="absolute inset-0 translate-x-0.5 translate-y-0.5 rounded-lg card-back border-2 border-white/85 shadow-xl" />
+                <div className="absolute inset-0 rounded-lg card-back border-2 border-amber-300 shadow-2xl flex items-center justify-center">
+                  <span className="text-amber-300 font-black text-xs">发牌</span>
+                </div>
+
+                {Array.from({ length: Math.max(12, players.length * 4) }).map((_, i) => {
+                  const targetPlayer = players[i % players.length];
+                  const anchor = (targetPlayer && anchorByPlayerId.get(targetPlayer.id)) ?? 'bottom';
+                  const dest = FLY_FROM_OFFSET[anchor];
+                  const rot = (i % 2 === 0 ? 1 : -1) * (10 + (i % 5) * 6);
+                  return (
+                    <div
+                      key={i}
+                      style={
+                        {
+                          animationDelay: `${i * 52}ms`,
+                          '--deal-x': dest.x,
+                          '--deal-y': dest.y,
+                          '--deal-rot': `${rot}deg`,
+                        } as React.CSSProperties
+                      }
+                      className="absolute inset-0 rounded-lg card-back border-2 border-white/90 shadow-lg animate-deal-fly"
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {!isDealingAnim && tablePile.length === 0 && !lastPlay && (
             <div className="text-xs text-emerald-200/70 bg-black/25 px-3 py-1 rounded-full">
               自由领出阶段
             </div>
@@ -709,7 +752,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
                 key={entry.play.playSeq}
                 style={
                   {
-                    zIndex: isActiveTop ? 25 : idx + 1,
+                    zIndex: isActiveTop ? 28 : idx + 1,
                     '--from-x': entry.fromX,
                     '--from-y': entry.fromY,
                     '--from-rot': `${entry.rot * 1.6}deg`,
@@ -719,18 +762,20 @@ export function TableView({ snapshot, send }: TableViewProps) {
                   } as React.CSSProperties
                 }
                 className={[
-                  'absolute animate-card-fly flex flex-col items-center space-y-1 transition-[filter,opacity] duration-300',
-                  isActiveTop ? 'opacity-100 brightness-100' : 'opacity-85 brightness-[0.82]',
-                  entrySpecial ? 'animate-bomb-pulse rounded-2xl' : '',
+                  'absolute animate-card-fly flex flex-col items-center space-y-1 transition-[filter,opacity,box-shadow] duration-300',
+                  isActiveTop
+                    ? 'opacity-100 brightness-105 ring-2 ring-amber-400/90 bg-amber-400/15 shadow-[0_0_28px_rgba(251,191,36,0.55)] px-2.5 py-1.5 rounded-2xl'
+                    : 'opacity-45 brightness-[0.55] saturate-[0.4]',
+                  entrySpecial ? 'animate-bomb-pulse' : '',
                 ].join(' ')}
               >
                 {isActiveTop && (
                   <div className="flex items-center gap-1.5 text-xs mb-0.5">
-                    <span className="px-2 py-0.5 rounded-full bg-black/65 text-emerald-100 font-bold shadow">
-                      {nameOf(entry.play.playerId)}
+                    <span className="px-2.5 py-0.5 rounded-full bg-amber-400 text-emerald-950 font-black shadow">
+                      ✨ {nameOf(entry.play.playerId)}
                     </span>
                     {entryBadge && (
-                      <span className="px-2 py-0.5 rounded-full bg-amber-400 text-emerald-950 font-black shadow">
+                      <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white font-black shadow">
                         {entryBadge}
                       </span>
                     )}
@@ -757,8 +802,8 @@ export function TableView({ snapshot, send }: TableViewProps) {
             );
           })}
 
-          {tablePile.length > 0 && !lastPlay && (
-            <div className="z-30 px-3 py-1 rounded-full bg-black/55 border border-emerald-500/60 text-emerald-100 text-xs font-bold shadow-lg">
+          {!isDealingAnim && tablePile.length > 0 && !lastPlay && (
+            <div className="z-30 px-3 py-1 rounded-full bg-black/65 border border-amber-400/70 text-amber-200 text-xs font-bold shadow-lg">
               新一轮 · 自由领出
             </div>
           )}
