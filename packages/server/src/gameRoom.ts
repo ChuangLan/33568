@@ -112,6 +112,7 @@ export class GameRoom {
   currentTurnPlayerId: string | null = null;
   lastPlay: TablePlay | null = null;
   passedPlayerIds = new Set<string>();
+  skippedInterceptPlayerIds = new Set<string>();
   interceptClosed = true;
   extendNotice = false;
   deadlineAt: number | null = null;
@@ -420,6 +421,7 @@ export class GameRoom {
     this.currentTurnPlayerId = null;
     this.lastPlay = null;
     this.passedPlayerIds.clear();
+    this.skippedInterceptPlayerIds.clear();
     this.interceptClosed = true;
     this.extendNotice = false;
     this.tribute = null;
@@ -449,6 +451,7 @@ export class GameRoom {
     this.finishOrder = [];
     this.lastPlay = null;
     this.passedPlayerIds.clear();
+    this.skippedInterceptPlayerIds.clear();
     this.interceptClosed = true;
     this.extendNotice = false;
     this.tribute = null;
@@ -915,6 +918,7 @@ export class GameRoom {
     this.currentTurnPlayerId = leaderId;
     this.lastPlay = null;
     this.passedPlayerIds.clear();
+    this.skippedInterceptPlayerIds.clear();
     this.interceptClosed = true;
     this.extendNotice = false;
     this.scheduleTurnTimer();
@@ -978,6 +982,7 @@ export class GameRoom {
     this.lastPlay = { playSeq: this.playSeq, playerId, combo };
     this.recordEvent('PLAY', `${player.name} 出牌`, { player, comboType: combo.type, cards });
     this.passedPlayerIds.clear();
+    this.skippedInterceptPlayerIds.clear();
     this.extendNotice = false;
     this.clearPhaseTimer();
 
@@ -1070,6 +1075,7 @@ export class GameRoom {
     this.lastPlay = { playSeq: this.playSeq, playerId, combo, interceptKind: kind };
     this.touchActivity();
     this.passedPlayerIds.clear();
+    this.skippedInterceptPlayerIds.clear();
     this.extendNotice = false;
     this.playSubPhase = 'INTERCEPT_CHAIN';
     this.currentTurnPlayerId = null;
@@ -1091,6 +1097,43 @@ export class GameRoom {
 
     this.broadcast();
     this.scheduleBotOrAutoAction();
+  }
+
+  handleSkipIntercept(playerId: string, playSeq: number): void {
+    if (this.phase !== 'PLAYING' || !this.lastPlay) return;
+    if (this.lastPlay.playSeq !== playSeq || this.interceptClosed) return;
+    if (this.lastPlay.playerId === playerId) return;
+
+    this.touchActivity();
+    this.skippedInterceptPlayerIds.add(playerId);
+
+    // If no remaining active player has an unskipped playable intercept, end the window immediately!
+    const inChain = this.playSubPhase === 'INTERCEPT_CHAIN';
+    const anyoneElseCanIntercept = this.players.some(
+      (p) =>
+        p.id !== this.lastPlay!.playerId &&
+        p.hand.length > 0 &&
+        !this.skippedInterceptPlayerIds.has(p.id) &&
+        findPlayableIntercepts(p.hand, this.lastPlay!.combo, inChain).length > 0
+    );
+
+    if (!anyoneElseCanIntercept) {
+      this.clearPhaseTimer();
+      this.extendNotice = false;
+      if (this.playSubPhase === 'INTERCEPT_CHAIN') {
+        this.resolveTrickWinner(this.lastPlay.playerId);
+        return;
+      }
+      if (this.playSubPhase === 'INTERCEPT_WINDOW') {
+        this.playSubPhase = 'TURN_NORMAL';
+        this.scheduleTurnTimer();
+        this.broadcast();
+        this.scheduleBotOrAutoAction();
+        return;
+      }
+    }
+
+    this.broadcast();
   }
 
   handleExtendIntercept(playerId: string, playSeq: number): void {
@@ -1154,6 +1197,7 @@ export class GameRoom {
 
     this.lastPlay = null;
     this.passedPlayerIds.clear();
+    this.skippedInterceptPlayerIds.clear();
     this.interceptClosed = true;
     this.extendNotice = false;
     this.playSubPhase = 'TURN_NORMAL';
@@ -1580,6 +1624,7 @@ export class GameRoom {
       currentTurnPlayerId: this.currentTurnPlayerId,
       lastPlay: this.lastPlay,
       passedPlayerIds: [...this.passedPlayerIds],
+      skippedInterceptPlayerIds: [...this.skippedInterceptPlayerIds],
       interceptClosed: this.interceptClosed,
       extendNotice: this.extendNotice,
       deadlineAt: this.deadlineAt,

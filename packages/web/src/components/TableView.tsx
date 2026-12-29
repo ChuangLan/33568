@@ -263,9 +263,9 @@ export function TableView({ snapshot, send }: TableViewProps) {
     teamProgress,
     currentTurnPlayerId,
     lastPlay,
+    skippedInterceptPlayerIds,
     playSubPhase,
     interceptClosed,
-    extendNotice,
     deadlineAt,
     phase,
     lastRoundSummary,
@@ -322,24 +322,21 @@ export function TableView({ snapshot, send }: TableViewProps) {
     phase === 'PLAYING' && playSubPhase === 'TURN_NORMAL' && currentTurnPlayerId === myPlayerId;
   const canPass = isMyNormalTurn && lastPlay !== null && lastPlay.playerId !== myPlayerId;
 
+  const hasSkippedIntercept = skippedInterceptPlayerIds?.includes(myPlayerId) ?? false;
+
   const myIntercepts = useMemo(() => {
     if (
       phase !== 'PLAYING' ||
       !lastPlay ||
       interceptClosed ||
+      hasSkippedIntercept ||
       lastPlay.playerId === myPlayerId ||
       myHand.length === 0
     ) {
       return [];
     }
     return findPlayableIntercepts(myHand, lastPlay.combo, playSubPhase === 'INTERCEPT_CHAIN');
-  }, [phase, lastPlay, interceptClosed, myPlayerId, myHand, playSubPhase]);
-
-  const canExtend =
-    config.enableExtend &&
-    myIntercepts.length > 0 &&
-    (me?.extendRemaining ?? 0) > 0 &&
-    lastPlay !== null;
+  }, [phase, lastPlay, interceptClosed, hasSkippedIntercept, myPlayerId, myHand, playSubPhase]);
 
   const { opponentEntries, anchorByPlayerId } = useMemo(() => {
     const myIdx = players.findIndex((p) => p.id === myPlayerId);
@@ -802,11 +799,6 @@ export function TableView({ snapshot, send }: TableViewProps) {
               {remainSec !== null ? ` · ${remainSec}s` : ''}
             </span>
           )}
-          {extendNotice && (
-            <span className="px-2.5 py-0.5 rounded-full bg-amber-950/90 border border-amber-400 text-amber-300 text-xs font-bold">
-              ⏱ 有人正在思考点/岔…
-            </span>
-          )}
         </div>
 
         {/* Scattered pile + Dealing animation */}
@@ -939,6 +931,13 @@ export function TableView({ snapshot, send }: TableViewProps) {
             <>
               <button
                 type="button"
+                onClick={() => send({ type: 'SKIP_INTERCEPT', playSeq: lastPlay.playSeq })}
+                className="min-h-[44px] px-6 py-2 rounded-full bg-slate-800/95 hover:bg-slate-700 active:scale-95 text-white font-extrabold text-base shadow-lg border border-slate-500"
+              >
+                不出
+              </button>
+              <button
+                type="button"
                 onClick={() =>
                   send({
                     type: 'INTERCEPT',
@@ -950,15 +949,6 @@ export function TableView({ snapshot, send }: TableViewProps) {
               >
                 ⚡ {lastPlay.combo.type === 'SINGLE' ? '岔！' : '点！'}
               </button>
-              {canExtend && (
-                <button
-                  type="button"
-                  onClick={() => send({ type: 'EXTEND_INTERCEPT', playSeq: lastPlay.playSeq })}
-                  className="min-h-[44px] px-4 py-2 rounded-full bg-amber-400 hover:bg-amber-300 active:scale-95 text-emerald-950 font-extrabold text-sm shadow-lg"
-                >
-                  ⏱ 延长{config.extendSec}s ({me?.extendRemaining})
-                </button>
-              )}
             </>
           )}
 

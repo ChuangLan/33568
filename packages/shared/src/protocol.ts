@@ -16,6 +16,7 @@ export type ClientMessage =
   | { type: 'PLAY_CARDS'; cardIds: string[] }
   | { type: 'PASS' }
   | { type: 'INTERCEPT'; playSeq: number; cardIds: string[] }
+  | { type: 'SKIP_INTERCEPT'; playSeq: number }
   | { type: 'EXTEND_INTERCEPT'; playSeq: number }
   | { type: 'TOGGLE_AUTOPLAY' }
   | { type: 'TRIBUTE_GIVE'; cardId: string }

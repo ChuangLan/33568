@@ -70,9 +70,9 @@ export const DEFAULT_ROOM_CONFIG: RoomConfig = {
   turnTimeoutSec: 30,
   negotiateTimeoutSec: 15,
   interceptWindowSec: 3,
-  enableExtend: true,
-  extendLimitPerRound: 2,
-  extendSec: 10,
+  enableExtend: false,
+  extendLimitPerRound: 0,
+  extendSec: 0,
 };
 
 export type GamePhase =
@@ -219,6 +219,7 @@ export interface RoomSnapshot {
   currentTurnPlayerId: string | null;
   lastPlay: TablePlay | null;
   passedPlayerIds: string[];
+  skippedInterceptPlayerIds: string[];
   interceptClosed: boolean;
   extendNotice: boolean; // true when someone used thinking extension
   deadlineAt: number | null;

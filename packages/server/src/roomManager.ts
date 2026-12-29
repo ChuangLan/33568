@@ -289,6 +289,9 @@ export class RoomManager {
         case 'INTERCEPT':
           room.handleIntercept(pid, msg.playSeq, msg.cardIds);
           break;
+        case 'SKIP_INTERCEPT':
+          room.handleSkipIntercept(pid, msg.playSeq);
+          break;
         case 'EXTEND_INTERCEPT':
           room.handleExtendIntercept(pid, msg.playSeq);
           break;

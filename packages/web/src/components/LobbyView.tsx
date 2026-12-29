@@ -173,7 +173,6 @@ export function LobbyView({ snapshot, send, onLeave }: LobbyViewProps) {
             {[
               { label: '三三五六八', key: 'enable33568' as const, val: config.enable33568 },
               { label: '上贡/抗贡', key: 'enableTribute' as const, val: config.enableTribute },
-              { label: '思考延长', key: 'enableExtend' as const, val: config.enableExtend },
             ].map((item) => (
               <button
                 key={item.key}
