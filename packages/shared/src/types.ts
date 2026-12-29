@@ -169,8 +169,45 @@ export interface RoundSummary {
   headline: string;
 }
 
+export type HistoryEventKind =
+  | 'ROUND_START'
+  | 'PLAY'
+  | 'PASS'
+  | 'INTERCEPT'
+  | 'TRIBUTE'
+  | 'NEGOTIATE'
+  | 'ROUND_END';
+
+export interface HistoryEvent {
+  seq: number;
+  timestamp: number;
+  roundNumber: number;
+  kind: HistoryEventKind;
+  playerId?: string;
+  playerName?: string;
+  seat?: number;
+  team?: TeamId;
+  comboType?: ComboType;
+  interceptKind?: InterceptKind;
+  cards?: string[];
+  detail: string;
+}
+
+export interface RoomHistoryRecord {
+  recordId: string;
+  roomId: string;
+  createdAt: number;
+  updatedAt: number;
+  closedAt?: number;
+  closeReason?: 'ADMIN' | 'IDLE_TIMEOUT' | 'HOST_END' | 'ACTIVE';
+  config: RoomConfig;
+  players: { id: string; name: string; seat: number; team: TeamId; isBot: boolean }[];
+  events: HistoryEvent[];
+}
+
 export interface RoomSnapshot {
   roomId: string;
+  historyRecordId: string;
   config: RoomConfig;
   phase: GamePhase;
   playSubPhase: PlaySubPhase;
@@ -189,4 +226,5 @@ export interface RoomSnapshot {
   negotiate: NegotiatePublicState | null;
   lastRoundSummary: RoundSummary | null;
   announcements: string[];
+  recentHistory: HistoryEvent[];
 }
