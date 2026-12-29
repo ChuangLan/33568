@@ -352,7 +352,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
     if (snapshot.roundNumber > 0 && snapshot.roundNumber !== lastDealtRoundRef.current) {
       lastDealtRoundRef.current = snapshot.roundNumber;
       setIsDealingAnim(true);
-      const t = window.setTimeout(() => setIsDealingAnim(false), 1150);
+      const t = window.setTimeout(() => setIsDealingAnim(false), 2300);
       return () => window.clearTimeout(t);
     }
   }, [snapshot.roundNumber]);
@@ -719,7 +719,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
                       key={i}
                       style={
                         {
-                          animationDelay: `${i * 52}ms`,
+                          animationDelay: `${i * 105}ms`,
                           '--deal-x': dest.x,
                           '--deal-y': dest.y,
                           '--deal-rot': `${rot}deg`,
@@ -762,11 +762,11 @@ export function TableView({ snapshot, send }: TableViewProps) {
                   } as React.CSSProperties
                 }
                 className={[
-                  'absolute animate-card-fly flex flex-col items-center space-y-1 transition-[filter,opacity,box-shadow] duration-300',
+                  'absolute animate-card-fly flex flex-col items-center space-y-1 transition-[filter,opacity] duration-300',
                   isActiveTop
-                    ? 'opacity-100 brightness-105 ring-2 ring-amber-400/90 bg-amber-400/15 shadow-[0_0_28px_rgba(251,191,36,0.55)] px-2.5 py-1.5 rounded-2xl'
+                    ? 'opacity-100 brightness-105 drop-shadow-[0_10px_20px_rgba(0,0,0,0.65)]'
                     : 'opacity-45 brightness-[0.55] saturate-[0.4]',
-                  entrySpecial ? 'animate-bomb-pulse' : '',
+                  entrySpecial ? 'animate-bomb-pulse rounded-2xl' : '',
                 ].join(' ')}
               >
                 {isActiveTop && (
