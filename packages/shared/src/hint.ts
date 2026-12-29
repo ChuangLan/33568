@@ -138,10 +138,10 @@ export function findHints(
         }
         if (ok) results.push(cards);
       }
-      // Also any double straight beats a single straight
-      for (let start = 3; start <= 11; start++) {
+      // Also any double straight beats a single straight (3..A)
+      for (let start = 3; start <= 12; start++) {
         const cards: Card[] = [];
-        for (let r = start; r <= 13; r++) {
+        for (let r = start; r <= 14; r++) {
           const g = byRank.get(r as Rank);
           if (!g || g.length < 2) break;
           cards.push(g[0], g[1]);
@@ -155,7 +155,7 @@ export function findHints(
 
     if (target.type === 'DOUBLE_STRAIGHT') {
       const pairCount = target.length;
-      for (let start = target.primaryRank + 1; start + pairCount - 1 <= 13; start++) {
+      for (let start = target.primaryRank + 1; start + pairCount - 1 <= 14; start++) {
         const cards: Card[] = [];
         let ok = true;
         for (let r = start; r < start + pairCount; r++) {

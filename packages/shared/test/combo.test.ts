@@ -73,6 +73,20 @@ describe('Straights and Double Straights (same-length rule)', () => {
 
     expect(canBeat(ds6to8, ds5to7)).toBe(true);
     expect(canBeat(ds6to9, ds5to7)).toBe(false);
+
+    // Double straight up to A (QQKKAA) is valid; KKAA22 is illegal
+    const qqKKAA = evaluateCombo(
+      [card(12), card(12, 'S'), card(13), card(13, 'S'), card(14), card(14, 'S')],
+      null
+    );
+    const kkAA22 = evaluateCombo(
+      [card(13), card(13, 'S'), card(14), card(14, 'S'), card(15), card(15, 'S')],
+      null
+    );
+    expect(qqKKAA?.type).toBe('DOUBLE_STRAIGHT');
+    expect(qqKKAA?.primaryRank).toBe(12);
+    expect(canBeat(qqKKAA!, ds6to8)).toBe(true);
+    expect(kkAA22).toBeNull();
   });
 
   it('allows any double straight to beat any single straight', () => {

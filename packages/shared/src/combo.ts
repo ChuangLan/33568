@@ -182,8 +182,8 @@ export function evaluateCombo(
     }
   }
 
-  // 7. Double Straight (3+ consecutive pairs, 3..K only; 会儿 allowed by natural rank)
-  if (n >= 6 && n % 2 === 0 && sortedRanks[0] >= 3 && sortedRanks[n - 1] <= 13) {
+  // 7. Double Straight (3+ consecutive pairs, 3..A only; 2 & jokers disallowed; 会儿 allowed by natural rank)
+  if (n >= 6 && n % 2 === 0 && sortedRanks[0] >= 3 && sortedRanks[n - 1] <= 14) {
     const pairCount = n / 2;
     let valid = true;
     for (let i = 0; i < pairCount; i++) {
@@ -370,11 +370,11 @@ export function groupHandWithSpecials(
     groups.push({ kind: '414', label: '🔥414', colorGrade: best.grade, cards: best.cards });
   }
 
-  // Extract double straights (3+ consecutive pairs, natural ranks 3..K, including 会儿)
+  // Extract double straights (3+ consecutive pairs, natural ranks 3..A, including 会儿)
   while (true) {
     const byRank = new Map<number, Card[]>();
     for (const c of remaining) {
-      if (c.rank >= 3 && c.rank <= 13) {
+      if (c.rank >= 3 && c.rank <= 14) {
         const list = byRank.get(c.rank) ?? [];
         list.push(c);
         byRank.set(c.rank, list);
@@ -382,7 +382,7 @@ export function groupHandWithSpecials(
     }
     let bestRun: number[] = [];
     let curRun: number[] = [];
-    for (let r = 3; r <= 13; r++) {
+    for (let r = 3; r <= 14; r++) {
       const list = byRank.get(r);
       // Do not break 4+ bombs when auto-grouping
       if (list && list.length >= 2 && list.length < 4) {
