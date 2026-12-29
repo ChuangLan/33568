@@ -476,10 +476,19 @@ export class GameRoom {
       p.lastAction = undefined;
     }
 
+    let firstHeart3PlayerId: string | null = null;
     for (let i = 0; i < deck.length; i++) {
       const targetIdx = (starterIdx + i) % n;
-      this.players[targetIdx].hand.push(deck[i]);
+      const card = deck[i];
+      this.players[targetIdx].hand.push(card);
+      if (!firstHeart3PlayerId && card.suit === 'H' && card.rank === 3) {
+        firstHeart3PlayerId = this.players[targetIdx].id;
+      }
     }
+
+    const roundLeaderId =
+      this.roundNumber === 1 && firstHeart3PlayerId ? firstHeart3PlayerId : starterId;
+    const roundLeader = this.getPlayer(roundLeaderId)!;
 
     const hui = this.currentHuiRank;
     for (const p of this.players) {
@@ -489,20 +498,25 @@ export class GameRoom {
     if (this.config.mode === 'TEAM' && this.teamProgress) {
       const huiName = formatRank(this.teamProgress.currentHuiRank);
       const teamLabel = this.teamProgress.currentHuiTeam === 0 ? '红队' : '蓝队';
+      const leadNote = this.roundNumber === 1 ? `（${roundLeader.name} 首个抓到♥3 优先出牌）` : '';
       const msg =
         this.teamProgress.gouHuiLaiTeam !== null
           ? `第 ${this.roundNumber} 场开始！【勾回来场】打 ${teamLabel} 的 ${huiName}，本场免贡！`
-          : `第 ${this.roundNumber} 场开始！本场打 ${teamLabel} 的会儿：${huiName}`;
+          : `第 ${this.roundNumber} 场开始！本场打 ${teamLabel} 的会儿：${huiName}${leadNote}`;
       this.pushAnnouncement(msg);
       this.recordEvent('ROUND_START', msg);
     } else {
-      const msg = `第 ${this.roundNumber} 场开始！由 ${this.players[starterIdx].name} 开始发牌`;
+      const leadNote =
+        this.roundNumber === 1
+          ? `由首个抓到♥3 的 ${roundLeader.name} 优先出牌`
+          : `由 ${this.players[starterIdx].name} 开始发牌`;
+      const msg = `第 ${this.roundNumber} 场开始！${leadNote}`;
       this.pushAnnouncement(msg);
       this.recordEvent('ROUND_START', msg);
     }
     this.touchActivity();
 
-    this.beginTributeOrPlay(starterId);
+    this.beginTributeOrPlay(roundLeaderId);
   }
 
   private beginTributeOrPlay(defaultLeaderId: string): void {

@@ -17,6 +17,10 @@ describe('GameRoom state machine', () => {
     expect(totalCards).toBe(54);
     expect(room.teamProgress?.currentHuiRank).toBe(3);
 
+    // Round 1 lead must belong to the player dealt Heart 3 (♥3)
+    const leader = room.players.find((p) => p.id === room.currentTurnPlayerId)!;
+    expect(leader.hand.some((c) => c.suit === 'H' && c.rank === 3)).toBe(true);
+
     // View isolation: host only sees own hand, others see handCount
     const snap = room.projectForPlayer(host.id);
     expect(snap.myHand.length).toBe(host.hand.length);
