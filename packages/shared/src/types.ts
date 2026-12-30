@@ -103,6 +103,8 @@ export interface PublicPlayer {
   extendRemaining: number;
   soloScore: number;
   lastAction?: string;
+  /** Populated ONLY during ROUND_END / MATCH_END for players with remaining cards */
+  remainingCards?: Card[];
 }
 
 export interface TablePlay {
@@ -222,6 +224,7 @@ export interface RoomSnapshot {
   skippedInterceptPlayerIds: string[];
   interceptClosed: boolean;
   extendNotice: boolean; // true when someone used thinking extension
+  autoPassActive?: boolean; // true ONLY for the active turn player when unable to beat lastPlay
   deadlineAt: number | null;
   tribute: TributePublicState | null;
   negotiate: NegotiatePublicState | null;
