@@ -236,12 +236,17 @@ export function TableView({ snapshot, send }: TableViewProps) {
   }));
   const [groupSpecials, setGroupSpecials] = useState(true);
   const [customOrder, setCustomOrder] = useState<string[] | null>(null);
+  const [reorderMode, setReorderMode] = useState(false);
   const [draggingCardId, setDraggingCardId] = useState<string | null>(null);
+  const [swipePreviewIds, setSwipePreviewIds] = useState<string[]>([]);
   const dragRef = useRef<{
+    mode: 'swipe-select' | 'reorder';
     cardId: string;
     startX: number;
     startY: number;
     moved: boolean;
+    targetSelect: boolean;
+    currentRangeIds: string[];
   } | null>(null);
   const suppressClickRef = useRef(false);
   const [confirmEndGame, setConfirmEndGame] = useState(false);
@@ -288,8 +293,17 @@ export function TableView({ snapshot, send }: TableViewProps) {
 
   const isPortrait = viewport.h >= viewport.w;
   const isMobileLandscape = !isPortrait && viewport.h < 520;
+  const portraitRowCount = isPortrait
+    ? myHand.length > 18
+      ? 3
+      : myHand.length > 9
+        ? 2
+        : 1
+    : 1;
   const handCardSize: CardSize = isPortrait
-    ? 'hand-portrait'
+    ? portraitRowCount >= 3
+      ? 'hand-portrait-sm'
+      : 'hand-portrait'
     : isMobileLandscape
       ? 'hand-landscape-sm'
       : 'hand';
@@ -431,23 +445,43 @@ export function TableView({ snapshot, send }: TableViewProps) {
 
   const currentVisualIds = useMemo(() => flatDisplayCards.map((c) => c.id), [flatDisplayCards]);
 
-  // Unified mouse + touch drag-to-reorder
+  // Unified mouse + touch pointer handler:
+  // - Default: Happy Landlord swipe-to-select multiple cards across a range!
+  // - Optional reorderMode: drag card to reposition in hand
   useEffect(() => {
     const onPointerMove = (e: PointerEvent) => {
       const drag = dragRef.current;
       if (!drag) return;
       const dist = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
-      if (!drag.moved) {
-        if (dist < 12) return;
-        drag.moved = true;
-        suppressClickRef.current = true;
-        setDraggingCardId(drag.cardId);
-      }
-
       const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-card-id]') as HTMLElement | null;
       const targetId = el?.getAttribute('data-card-id');
-      if (!targetId || targetId === drag.cardId) return;
 
+      if (!drag.moved) {
+        if (dist < 10 && (!targetId || targetId === drag.cardId)) return;
+        drag.moved = true;
+        suppressClickRef.current = true;
+        if (drag.mode === 'reorder') {
+          setDraggingCardId(drag.cardId);
+        }
+      }
+
+      if (!targetId) return;
+
+      if (drag.mode === 'swipe-select') {
+        const startIdx = currentVisualIds.indexOf(drag.cardId);
+        const endIdx = currentVisualIds.indexOf(targetId);
+        if (startIdx !== -1 && endIdx !== -1) {
+          const lo = Math.min(startIdx, endIdx);
+          const hi = Math.max(startIdx, endIdx);
+          const rangeIds = currentVisualIds.slice(lo, hi + 1);
+          drag.currentRangeIds = rangeIds;
+          setSwipePreviewIds(rangeIds);
+        }
+        return;
+      }
+
+      // Reorder mode
+      if (targetId === drag.cardId) return;
       setCustomOrder((prev) => {
         const base = prev ? [...prev] : [...currentVisualIds];
         const fromIdx = base.indexOf(drag.cardId);
@@ -460,10 +494,28 @@ export function TableView({ snapshot, send }: TableViewProps) {
     };
 
     const onPointerUp = () => {
-      if (!dragRef.current) return;
-      const wasMoved = dragRef.current.moved;
+      const drag = dragRef.current;
+      if (!drag) return;
+      const wasMoved = drag.moved;
+      const mode = drag.mode;
+      const rangeIds = drag.currentRangeIds;
+      const targetSelect = drag.targetSelect;
       dragRef.current = null;
       setDraggingCardId(null);
+      setSwipePreviewIds([]);
+
+      if (wasMoved && mode === 'swipe-select' && rangeIds.length > 0) {
+        setSelectedIds((prev) => {
+          const set = new Set(prev);
+          if (targetSelect) {
+            for (const id of rangeIds) set.add(id);
+          } else {
+            for (const id of rangeIds) set.delete(id);
+          }
+          return [...set];
+        });
+      }
+
       if (wasMoved) {
         window.setTimeout(() => {
           suppressClickRef.current = false;
@@ -482,7 +534,16 @@ export function TableView({ snapshot, send }: TableViewProps) {
   }, [currentVisualIds]);
 
   const startCardDrag = (cardId: string, e: React.PointerEvent<HTMLButtonElement>) => {
-    dragRef.current = { cardId, startX: e.clientX, startY: e.clientY, moved: false };
+    const alreadySelected = selectedIds.includes(cardId);
+    dragRef.current = {
+      mode: reorderMode ? 'reorder' : 'swipe-select',
+      cardId,
+      startX: e.clientX,
+      startY: e.clientY,
+      moved: false,
+      targetSelect: !alreadySelected,
+      currentRangeIds: [cardId],
+    };
   };
 
   const toggleGroupSelect = (cardIds: string[]) => {
@@ -516,12 +577,17 @@ export function TableView({ snapshot, send }: TableViewProps) {
 
   const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? '玩家';
 
-  // Overlap calculation per orientation
+  // Overlap calculation per orientation & row count
   const getOverlapPx = (countInRow: number): number => {
     if (isPortrait) {
+      if (portraitRowCount >= 3) {
+        if (countInRow <= 7) return -12;
+        if (countInRow <= 9) return -18;
+        return -22;
+      }
       if (countInRow <= 6) return -14;
       if (countInRow <= 8) return -20;
-      return -25;
+      return -24;
     }
     if (isMobileLandscape) {
       if (countInRow <= 10) return -14;
@@ -535,11 +601,17 @@ export function TableView({ snapshot, send }: TableViewProps) {
     return -46;
   };
 
-  // Portrait mode splits into 2 balanced rows when hand > 9 cards
-  const useTwoRows = isPortrait && flatDisplayCards.length > 9;
-  const splitIdx = useTwoRows ? Math.ceil(flatDisplayCards.length / 2) : flatDisplayCards.length;
-  const row1Cards = flatDisplayCards.slice(0, splitIdx);
-  const row2Cards = useTwoRows ? flatDisplayCards.slice(splitIdx) : [];
+  // Portrait mode splits into 2 rows (10..18 cards) or 3 rows (19..27+ cards for double deck!)
+  const useMultiRows = isPortrait && portraitRowCount > 1;
+  const handRows: Card[][] = useMemo(() => {
+    if (!useMultiRows) return [flatDisplayCards];
+    const perRow = Math.ceil(flatDisplayCards.length / portraitRowCount);
+    const rows: Card[][] = [];
+    for (let i = 0; i < flatDisplayCards.length; i += perRow) {
+      rows.push(flatDisplayCards.slice(i, i + perRow));
+    }
+    return rows;
+  }, [useMultiRows, flatDisplayCards, portraitRowCount]);
 
   const renderCardRow = (cards: Card[]) => {
     const overlap = getOverlapPx(cards.length);
@@ -552,6 +624,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
             huiRank={huiRank}
             size={handCardSize}
             selected={selectedIds.includes(card.id)}
+            swipePreview={swipePreviewIds.includes(card.id)}
             dragging={draggingCardId === card.id}
             onClick={() => toggleSelect(card.id)}
             onPointerDown={(e) => startCardDrag(card.id, e)}
@@ -560,6 +633,15 @@ export function TableView({ snapshot, send }: TableViewProps) {
         ))}
       </div>
     );
+  };
+
+  const cycleSortMode = () => {
+    if (customOrder) {
+      setCustomOrder(null);
+      setGroupSpecials(true);
+    } else {
+      setGroupSpecials((v) => !v);
+    }
   };
 
   // Toolbar controls shared between desktop inline bar & mobile dropdown menu
@@ -600,24 +682,18 @@ export function TableView({ snapshot, send }: TableViewProps) {
       <button
         type="button"
         onClick={() => {
-          if (customOrder) {
-            setCustomOrder(null);
-            setGroupSpecials(true);
-          } else {
-            setGroupSpecials((v) => !v);
-          }
+          setReorderMode((v) => !v);
+          setMenuOpen(false);
         }}
         className={[
           'rounded-lg font-bold border',
           inMenu ? 'w-full py-2.5 px-3 text-sm text-left' : 'px-3 py-1.5 text-xs',
-          customOrder
-            ? 'bg-cyan-500/85 text-slate-950 border-cyan-200'
-            : groupSpecials
-              ? 'bg-purple-500/85 text-white border-purple-300'
-              : 'bg-emerald-900/80 text-emerald-100 border-emerald-700',
+          reorderMode
+            ? 'bg-cyan-500/90 text-slate-950 border-cyan-200'
+            : 'bg-emerald-900/80 text-emerald-100 border-emerald-700',
         ].join(' ')}
       >
-        {customOrder ? '理牌: 自定义 ↺' : groupSpecials ? '理牌: 优先组牌' : '理牌: 按点数'}
+        {reorderMode ? '✋ 拖拽: 换位排序' : '👆 拖拽: 滑动多选'}
       </button>
       <button
         type="button"
@@ -716,20 +792,6 @@ export function TableView({ snapshot, send }: TableViewProps) {
 
         {/* Compact mobile / tablet toolbar (zero crowding, zero overlap!) */}
         <div className="flex lg:hidden items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              if (customOrder) {
-                setCustomOrder(null);
-                setGroupSpecials(true);
-              } else {
-                setGroupSpecials((v) => !v);
-              }
-            }}
-            className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-purple-600/85 text-white border border-purple-300/70"
-          >
-            {customOrder ? '理牌↺' : groupSpecials ? '组牌' : '点数'}
-          </button>
           <button
             type="button"
             onClick={() => setMenuOpen((v) => !v)}
@@ -920,82 +982,101 @@ export function TableView({ snapshot, send }: TableViewProps) {
           isMobileLandscape ? 'pb-1.5 pt-0.5' : 'pb-3 pt-1',
         ].join(' ')}
       >
-        {/* Larger, comfortable action buttons (never overlapping top or cards) */}
+        {/* Action bar aligned horizontally: Play/Pass/Hint/Intercept on left-center + Auto-Sort button on far right (zero overlap) */}
         <div
           className={[
-            'flex items-center justify-center gap-2.5 sm:gap-3.5 px-3 w-full max-w-md',
-            isMobileLandscape ? 'mb-1.5 min-h-[40px]' : 'mb-2.5 min-h-[46px]',
+            'w-full max-w-2xl px-2.5 sm:px-4 flex items-center justify-between gap-2',
+            isMobileLandscape ? 'mb-1.5 min-h-[40px]' : 'mb-2 min-h-[44px]',
           ].join(' ')}
         >
-          {myIntercepts.length > 0 && lastPlay && (
-            <>
-              <button
-                type="button"
-                onClick={() => send({ type: 'SKIP_INTERCEPT', playSeq: lastPlay.playSeq })}
-                className="min-h-[44px] px-6 py-2 rounded-full bg-slate-800/95 hover:bg-slate-700 active:scale-95 text-white font-extrabold text-base shadow-lg border border-slate-500"
-              >
-                不出
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  send({
-                    type: 'INTERCEPT',
-                    playSeq: lastPlay.playSeq,
-                    cardIds: myIntercepts[0].map((c) => c.id),
-                  })
-                }
-                className="min-h-[44px] px-6 py-2 rounded-full bg-rose-500 hover:bg-rose-400 active:scale-95 text-white font-black text-base shadow-lg shadow-rose-950/60 border border-rose-300"
-              >
-                ⚡ {lastPlay.combo.type === 'SINGLE' ? '岔！' : '点！'}
-              </button>
-            </>
-          )}
+          <div className="flex-1 flex items-center justify-center gap-2 sm:gap-3 min-w-0">
+            {myIntercepts.length > 0 && lastPlay && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => send({ type: 'SKIP_INTERCEPT', playSeq: lastPlay.playSeq })}
+                  className="min-h-[42px] px-5 py-1.5 rounded-full bg-slate-800/95 hover:bg-slate-700 active:scale-95 text-white font-extrabold text-sm sm:text-base shadow-lg border border-slate-500"
+                >
+                  不出
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    send({
+                      type: 'INTERCEPT',
+                      playSeq: lastPlay.playSeq,
+                      cardIds: myIntercepts[0].map((c) => c.id),
+                    })
+                  }
+                  className="min-h-[42px] px-5 py-1.5 rounded-full bg-rose-500 hover:bg-rose-400 active:scale-95 text-white font-black text-sm sm:text-base shadow-lg shadow-rose-950/60 border border-rose-300"
+                >
+                  ⚡ {lastPlay.combo.type === 'SINGLE' ? '岔！' : '点！'}
+                </button>
+              </>
+            )}
 
-          {isMyNormalTurn && (
-            <>
-              <button
-                type="button"
-                disabled={!canPass}
-                onClick={() => {
-                  setSelectedIds([]);
-                  send({ type: 'PASS' });
-                }}
-                className={[
-                  'flex-1 max-w-[112px] rounded-full bg-slate-800/95 hover:bg-slate-700 border border-slate-500 disabled:opacity-35 text-white font-extrabold shadow-lg active:scale-95',
-                  isMobileLandscape ? 'min-h-[40px] text-sm' : 'min-h-[46px] text-base',
-                ].join(' ')}
-              >
-                不出
-              </button>
-              <button
-                type="button"
-                onClick={handleHint}
-                className={[
-                  'flex-1 max-w-[112px] rounded-full bg-sky-500 hover:bg-sky-400 text-white font-extrabold shadow-lg active:scale-95 border border-sky-300',
-                  isMobileLandscape ? 'min-h-[40px] text-sm' : 'min-h-[46px] text-base',
-                ].join(' ')}
-              >
-                提示
-              </button>
-              <button
-                type="button"
-                disabled={selectedIds.length === 0}
-                onClick={handlePlay}
-                className={[
-                  'flex-[1.25] max-w-[150px] rounded-full bg-amber-400 hover:bg-amber-300 disabled:opacity-35 text-emerald-950 font-black shadow-lg active:scale-95 border border-amber-200',
-                  isMobileLandscape ? 'min-h-[40px] text-sm' : 'min-h-[46px] text-base',
-                ].join(' ')}
-              >
-                出牌 {selectedIds.length > 0 ? `(${selectedIds.length})` : ''}
-              </button>
-            </>
-          )}
+            {isMyNormalTurn && (
+              <>
+                <button
+                  type="button"
+                  disabled={!canPass}
+                  onClick={() => {
+                    setSelectedIds([]);
+                    send({ type: 'PASS' });
+                  }}
+                  className={[
+                    'flex-1 max-w-[96px] rounded-full bg-slate-800/95 hover:bg-slate-700 border border-slate-500 disabled:opacity-35 text-white font-extrabold shadow-lg active:scale-95',
+                    isMobileLandscape ? 'min-h-[38px] text-xs sm:text-sm' : 'min-h-[44px] text-sm sm:text-base',
+                  ].join(' ')}
+                >
+                  不出
+                </button>
+                <button
+                  type="button"
+                  onClick={handleHint}
+                  className={[
+                    'flex-1 max-w-[96px] rounded-full bg-sky-500 hover:bg-sky-400 text-white font-extrabold shadow-lg active:scale-95 border border-sky-300',
+                    isMobileLandscape ? 'min-h-[38px] text-xs sm:text-sm' : 'min-h-[44px] text-sm sm:text-base',
+                  ].join(' ')}
+                >
+                  提示
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedIds.length === 0}
+                  onClick={handlePlay}
+                  className={[
+                    'flex-[1.2] max-w-[128px] rounded-full bg-amber-400 hover:bg-amber-300 disabled:opacity-35 text-emerald-950 font-black shadow-lg active:scale-95 border border-amber-200',
+                    isMobileLandscape ? 'min-h-[38px] text-xs sm:text-sm' : 'min-h-[44px] text-sm sm:text-base',
+                  ].join(' ')}
+                >
+                  出牌 {selectedIds.length > 0 ? `(${selectedIds.length})` : ''}
+                </button>
+              </>
+            )}
+          </div>
+
+          {/* Dedicated Auto-Sort button aligned on the right above hand cards */}
+          <button
+            type="button"
+            onClick={cycleSortMode}
+            className={[
+              'shrink-0 px-3 sm:px-4 rounded-full font-extrabold border shadow-lg active:scale-95 whitespace-nowrap',
+              isMobileLandscape ? 'min-h-[38px] text-xs' : 'min-h-[44px] text-xs sm:text-sm',
+              customOrder
+                ? 'bg-cyan-400 text-slate-950 border-cyan-200'
+                : groupSpecials
+                  ? 'bg-purple-600/95 text-white border-purple-300'
+                  : 'bg-emerald-800/95 text-emerald-100 border-emerald-500',
+            ].join(' ')}
+          >
+            {customOrder ? '理牌 ↺' : groupSpecials ? '理牌: 组牌' : '理牌: 点数'}
+          </button>
         </div>
 
-        {/* Quick one-tap group pills in portrait 2-row mode (so players can still 1-tap select 33568/414/straights!) */}
-        {useTwoRows && !customOrderedHand && groupSpecials && groupedHand.groups.length > 0 && (
-          <div className="flex flex-wrap justify-center gap-1.5 px-3 mb-1.5">
+        {/* Quick one-tap group pills in portrait multi-row mode */}
+        {useMultiRows && !customOrderedHand && groupSpecials && groupedHand.groups.length > 0 && (
+          <div className="flex flex-wrap justify-center gap-1.5 px-3 mb-1">
             {groupedHand.groups.map((grp, gIdx) => {
               const grpIds = grp.cards.map((c) => c.id);
               const allSelected = grpIds.every((id) => selectedIds.includes(id));
@@ -1005,7 +1086,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
                   type="button"
                   onClick={() => toggleGroupSelect(grpIds)}
                   className={[
-                    'px-2.5 py-1 rounded-full text-xs font-black border shadow',
+                    'px-2.5 py-0.5 rounded-full text-[11px] font-black border shadow',
                     allSelected
                       ? 'bg-amber-400 text-emerald-950 border-amber-200'
                       : 'bg-purple-600/90 text-white border-purple-300',
@@ -1044,10 +1125,16 @@ export function TableView({ snapshot, send }: TableViewProps) {
             </div>
           )}
 
-          {useTwoRows ? (
-            <div className="w-full flex flex-col items-center gap-2 pt-3 pb-1">
-              {renderCardRow(row1Cards)}
-              {renderCardRow(row2Cards)}
+          {useMultiRows ? (
+            <div
+              className={[
+                'w-full flex flex-col items-center pb-1',
+                portraitRowCount >= 3 ? 'gap-1 pt-2' : 'gap-2 pt-3',
+              ].join(' ')}
+            >
+              {handRows.map((row, rIdx) => (
+                <div key={rIdx}>{renderCardRow(row)}</div>
+              ))}
             </div>
           ) : (
             <div
@@ -1091,6 +1178,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
                               huiRank={huiRank}
                               size={handCardSize}
                               selected={selectedIds.includes(card.id)}
+                              swipePreview={swipePreviewIds.includes(card.id)}
                               dragging={draggingCardId === card.id}
                               onClick={() => toggleSelect(card.id)}
                               onPointerDown={(e) => startCardDrag(card.id, e)}
@@ -1124,7 +1212,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
                 {config.mode === 'TEAM' ? (me.team === 0 ? '红队' : '蓝队') : `${me.soloScore}分`}
               </strong>
             </span>
-            <span>手牌 {myHand.length} 张 · 可拖拽排序</span>
+            <span>手牌 {myHand.length} 张 · {reorderMode ? '拖拽换位中' : '滑动可多选'}</span>
           </div>
         )}
       </div>
