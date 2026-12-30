@@ -359,6 +359,34 @@ export class GameRoom {
     return removed;
   }
 
+  /**
+   * Frees the seat of a player who leaves the lobby on purpose (a dropped connection keeps the seat).
+   * If the host leaves, the next human in seat order takes over, preferring connected players.
+   */
+  leaveRoom(playerId: string): void {
+    if (this.phase !== 'LOBBY') throw new Error('对局进行中，无法退出房间');
+    const idx = this.players.findIndex((p) => p.id === playerId);
+    if (idx === -1) throw new Error('未找到该玩家');
+
+    const left = this.players.splice(idx, 1)[0];
+    this.pushAnnouncement(`${left.name} 退出了房间`);
+
+    if (left.isHost) {
+      const humans = this.players.filter((p) => !p.isBot);
+      const newHost = humans.find((p) => p.connected) ?? humans[0];
+      if (newHost) {
+        newHost.isHost = true;
+        newHost.ready = true;
+        this.pushAnnouncement(`${newHost.name} 成为新房主`);
+      }
+    }
+
+    this.reassignSeats();
+    this.syncDefaultDeckAndMode();
+    this.touchActivity();
+    this.broadcast();
+  }
+
   private syncDefaultDeckAndMode(): void {
     const n = this.players.length;
     if (n <= 4) {
