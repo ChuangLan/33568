@@ -1,0 +1,28 @@
+name: 问题反馈
+description: 崩溃、报错，或与规则不符的地方
+body:
+  - type: dropdown
+    id: mode
+    attributes:
+      label: "模式"
+      options:
+        - "组队升级"
+        - "单人积分"
+        - "与模式无关，或还没开局"
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes: { label: "发生了什么？你觉得应该是怎样的？" }
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes: { label: "怎样可以重现？" }
+  - type: input
+    id: room
+    attributes:
+      label: "房间号和大概时间"
+      description: "方便我们查找对局记录。"
+      placeholder: "ABC234，2026-12-29 21:30"
+  - type: input
+    id: device
+    attributes: { label: "手机和浏览器", placeholder: "iPhone 15，微信" }
