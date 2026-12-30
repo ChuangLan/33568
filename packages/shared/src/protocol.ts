@@ -33,5 +33,6 @@ export type ServerMessage =
   | { type: 'PONG' }
   | { type: 'WELCOME'; roomId: string; playerId: string; playerToken: string }
   | { type: 'LEFT_ROOM' }
+  | { type: 'SERVER_UPDATING' }
   | { type: 'SNAPSHOT'; snapshot: RoomSnapshot }
   | { type: 'ERROR'; code: string; message: string };

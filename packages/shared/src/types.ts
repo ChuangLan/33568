@@ -199,7 +199,7 @@ export interface RoomHistoryRecord {
   createdAt: number;
   updatedAt: number;
   closedAt?: number;
-  closeReason?: 'ADMIN' | 'IDLE_TIMEOUT' | 'HOST_END' | 'ACTIVE';
+  closeReason?: 'ADMIN' | 'IDLE_TIMEOUT' | 'HOST_END' | 'SERVER_UPDATE' | 'ACTIVE';
   config: RoomConfig;
   players: { id: string; name: string; seat: number; team: TeamId; isBot: boolean }[];
   events: HistoryEvent[];

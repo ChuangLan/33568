@@ -43,6 +43,7 @@ async function main() {
     ok: true,
     time: Date.now(),
     activeRooms: roomManager.getAdminRoomsSummary().activeCount,
+    activeGames: roomManager.countActiveGames(),
     maxRooms: roomManager.maxRooms,
   }));
 
@@ -59,6 +60,12 @@ async function main() {
       return reply.code(404).send({ error: '房间不存在或已关闭' });
     }
     return { ok: true, roomId: req.params.roomId.toUpperCase() };
+  });
+
+  // Used by scripts/deploy.sh to switch versions only when no game is running
+  app.post('/api/admin/prepare-update', async (req, reply) => {
+    if (!checkAdmin(req, reply)) return;
+    return roomManager.prepareForUpdate();
   });
 
   app.get('/api/admin/history', async (req, reply) => {
