@@ -98,6 +98,9 @@ function formatCardLabel(card: Card): string {
   return `${SUIT_CHAR[card.suit]}${formatRank(card.rank)}`;
 }
 
+/** How long a finished match still counts as active before a server update may close the room. */
+export const MATCH_RESULT_GRACE_MS = 60 * 1000;
+
 export class GameRoom {
   readonly roomId: string;
   readonly historyRecordId: string;
@@ -154,6 +157,16 @@ export class GameRoom {
 
   touchActivity(): void {
     this.lastActivityAt = Date.now();
+  }
+
+  /**
+   * Whether replacing the server now would interrupt this room's game. Breaks between rounds count
+   * as part of the game; a finished match counts a little longer so players can read the result.
+   */
+  isGameActive(now = Date.now()): boolean {
+    if (this.phase === 'LOBBY') return false;
+    if (this.phase === 'MATCH_END') return now - this.lastActivityAt < MATCH_RESULT_GRACE_MS;
+    return true;
   }
 
   private recordEvent(

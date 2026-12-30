@@ -2,6 +2,7 @@ import { ClientMessage, RoomSnapshot, ServerMessage } from '@poker33568/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 const STORAGE_KEY = 'poker33568_session';
+const UPDATED_KEY = 'poker33568_updated';
 
 interface SavedSession {
   roomId: string;
@@ -15,6 +16,10 @@ export function useGameClient() {
   const [connected, setConnected] = useState(false);
   const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const updatingRef = useRef(false);
+  const [updateNotice, setUpdateNotice] = useState<'updating' | 'updated' | null>(() =>
+    sessionStorage.getItem(UPDATED_KEY) ? 'updated' : null
+  );
 
   const send = useCallback((msg: ClientMessage) => {
     const ws = wsRef.current;
@@ -28,7 +33,10 @@ export function useGameClient() {
   // The local session is cleared when the server confirms with LEFT_ROOM
   const leaveRoom = useCallback(() => send({ type: 'LEAVE_ROOM' }), [send]);
 
+  const dismissUpdateNotice = useCallback(() => setUpdateNotice(null), []);
+
   useEffect(() => {
+    sessionStorage.removeItem(UPDATED_KEY);
     let disposed = false;
 
     const connect = () => {
@@ -39,6 +47,12 @@ export function useGameClient() {
       wsRef.current = ws;
 
       ws.onopen = () => {
+        // The server is back after an update: load the matching version of the page
+        if (updatingRef.current) {
+          sessionStorage.setItem(UPDATED_KEY, '1');
+          window.location.reload();
+          return;
+        }
         setConnected(true);
         setError(null);
         // Auto-reconnect if saved session exists
@@ -59,6 +73,8 @@ export function useGameClient() {
         try {
           const msg = JSON.parse(String(ev.data)) as ServerMessage;
           if (msg.type === 'WELCOME') {
+            updatingRef.current = false;
+            setUpdateNotice(null);
             const saved: SavedSession = {
               roomId: msg.roomId,
               playerId: msg.playerId,
@@ -74,6 +90,9 @@ export function useGameClient() {
           } else if (msg.type === 'LEFT_ROOM') {
             localStorage.removeItem(STORAGE_KEY);
             setSnapshot(null);
+          } else if (msg.type === 'SERVER_UPDATING') {
+            updatingRef.current = true;
+            setUpdateNotice('updating');
           } else if (msg.type === 'ERROR') {
             setError(msg.message);
             if (
@@ -125,5 +144,5 @@ export function useGameClient() {
     return () => window.clearTimeout(t);
   }, [error]);
 
-  return { connected, snapshot, error, send, leaveRoom };
+  return { connected, snapshot, error, send, leaveRoom, updateNotice, dismissUpdateNotice };
 }

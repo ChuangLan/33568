@@ -50,15 +50,25 @@ docker compose up -d --build
 | `AWS_USER` | 登录用户名（Ubuntu Lightsail 默认为 `ubuntu`） |
 | `AWS_SSH_KEY` | Lightsail 下载的 `.pem` 私钥全文（包含 `BEGIN/END RSA PRIVATE KEY`） |
 
-配置完成后，以后每次 `git push origin main` 都会在 **45 秒 ～ 1.5 分钟**内自动同步并重部署到 AWS。
+配置完成后，以后每次 `git push origin main` 都会自动同步并在服务器上构建新版本（约 45 秒 ～ 1.5 分钟）。
+
+**部署不会打断对局**：新版本构建期间旧版本继续运行；只有当没有进行中的对局时才会切换（`scripts/deploy.sh`）。
+- 场与场之间的结算也算对局中；整局结束 1 分钟后不再算。
+- 等待中的房间（准备页）不算对局，切换时会关闭，玩家会看到更新提示。
+- 如果部署时有对局，GitHub Actions 会先显示成功，切换由服务器在后台等待完成。等待期间再次部署，只会切换到最新版本。
+- 等待期间如果服务器重启，请重新运行一次部署。
+- 紧急修复可跳过等待（**会中断对局**）：GitHub → Actions → Deploy to AWS → Run workflow，勾选 `force`。
 
 ## 常用运维命令
 ```bash
 # 查看实时日志
 docker compose logs -f
 
-# 手动更新
-cd ~/33568 && git pull && docker compose up -d --build
+# 手动更新（等对局结束后切换；加 --now 则立即切换）
+cd ~/33568 && git pull && bash scripts/deploy.sh
+
+# 查看等待切换的进度
+tail -f ~/33568/.deploy/deploy.log
 
 # 停止服务
 docker compose down

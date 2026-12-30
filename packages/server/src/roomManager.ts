@@ -27,6 +27,9 @@ export interface AdminRoomInfo {
   eventCount: number;
 }
 
+/** New rooms are blocked this long after an update was cleared to start, in case the update fails. */
+export const UPDATE_LOCK_MS = 2 * 60 * 1000;
+
 export class RoomManager {
   readonly maxRooms: number;
   readonly idleTimeoutMs: number;
@@ -36,6 +39,7 @@ export class RoomManager {
   private sessions = new Map<WebSocket, SocketSession>();
   private playerSockets = new Map<string, WebSocket>();
   private idleTimer: ReturnType<typeof setInterval> | null = null;
+  private updateLockedUntil = 0;
 
   constructor(options?: {
     maxRooms?: number;
@@ -68,6 +72,7 @@ export class RoomManager {
 
   registerSocket(ws: WebSocket): void {
     this.sessions.set(ws, { ws, roomId: null, playerId: null });
+    if (this.isUpdateLocked()) this.send(ws, { type: 'SERVER_UPDATING' });
   }
 
   handleDisconnect(ws: WebSocket): void {
@@ -85,6 +90,7 @@ export class RoomManager {
   }
 
   createRoomInternal(hostName: string, config?: Partial<GameRoom['config']>): { room: GameRoom; hostId: string; hostToken: string } {
+    if (this.isUpdateLocked()) throw new Error('服务器正在更新，请稍候再创建房间');
     if (this.rooms.size >= this.maxRooms) {
       throw new Error(`服务器已达最大同时房间数上限（${this.maxRooms} 桌），请稍后再试或加入已有房间`);
     }
@@ -102,7 +108,7 @@ export class RoomManager {
     return { room, hostId: player.id, hostToken: player.token };
   }
 
-  closeRoom(roomId: string, reason: 'ADMIN' | 'IDLE_TIMEOUT'): boolean {
+  closeRoom(roomId: string, reason: 'ADMIN' | 'IDLE_TIMEOUT' | 'SERVER_UPDATE'): boolean {
     const code = roomId.trim().toUpperCase();
     const room = this.rooms.get(code);
     if (!room) return false;
@@ -112,10 +118,11 @@ export class RoomManager {
     const record = room.exportHistoryRecord(reason, now);
     this.historyStore.save(record);
 
-    const notice =
-      reason === 'ADMIN'
-        ? '房间已被管理员关闭，历史记录已保存'
-        : '房间超过 1 小时无操作，已自动结束并保存历史记录';
+    const notice = {
+      ADMIN: '房间已被管理员关闭，历史记录已保存',
+      IDLE_TIMEOUT: '房间超过 1 小时无操作，已自动结束并保存历史记录',
+      SERVER_UPDATE: '服务器正在更新，房间已关闭，请稍后重新创建',
+    }[reason];
 
     for (const p of room.players) {
       if (p.isBot) continue;
@@ -145,6 +152,34 @@ export class RoomManager {
       }
     }
     return closed;
+  }
+
+  countActiveGames(now = Date.now()): number {
+    return [...this.rooms.values()].filter((room) => room.isGameActive(now)).length;
+  }
+
+  /**
+   * Called by the deploy script right before it replaces the server. If a game is running, nothing
+   * changes. Otherwise the waiting rooms are closed, everyone is told, and no new room can be
+   * created until the server is replaced. Checking and locking in one step means no game can start
+   * in between.
+   */
+  prepareForUpdate(now = Date.now()): { ready: boolean; activeGames: number } {
+    const activeGames = this.countActiveGames(now);
+    if (activeGames > 0) return { ready: false, activeGames };
+
+    this.updateLockedUntil = now + UPDATE_LOCK_MS;
+    for (const roomId of [...this.rooms.keys()]) {
+      this.closeRoom(roomId, 'SERVER_UPDATE');
+    }
+    for (const ws of this.sessions.keys()) {
+      this.send(ws, { type: 'SERVER_UPDATING' });
+    }
+    return { ready: true, activeGames: 0 };
+  }
+
+  private isUpdateLocked(): boolean {
+    return Date.now() < this.updateLockedUntil;
   }
 
   getAdminRoomsSummary(now = Date.now()): {

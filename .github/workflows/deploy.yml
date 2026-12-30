@@ -5,6 +5,14 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      force:
+        description: Switch at once, even if this interrupts running games
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-aws
 
 jobs:
   deploy:
@@ -22,5 +30,4 @@ jobs:
             cd ~/33568
             git fetch origin main
             git reset --hard origin/main
-            docker compose up -d --build
-            docker image prune -f
+            bash scripts/deploy.sh ${{ inputs.force && '--now' || '' }}
