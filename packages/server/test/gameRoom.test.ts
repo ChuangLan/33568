@@ -60,4 +60,32 @@ describe('GameRoom state machine', () => {
     expect(room.players.every((p) => p.hand.length === 0)).toBe(true);
     room.destroy();
   });
+
+  it('allows host to kick any human or bot player both in lobby and mid-game', () => {
+    const room = new GameRoom('TEST03', () => {}, { mode: 'SOLO', deckMode: 'SINGLE' });
+    const host = room.addPlayer('Host');
+    const guest1 = room.addPlayer('Guest1');
+    const guest2 = room.addPlayer('Guest2');
+    const bot = room.addBot(host.id);
+
+    // Non-host cannot kick; host cannot kick self
+    expect(() => room.kickPlayer(guest1.id, guest2.id)).toThrow('只有房主可以踢人');
+    expect(() => room.kickPlayer(host.id, host.id)).toThrow('房主不能踢出自己');
+
+    // Kick human in lobby
+    room.kickPlayer(host.id, guest1.id);
+    expect(room.players.map((p) => p.id)).toEqual([host.id, guest2.id, bot.id]);
+    expect(room.players.map((p) => p.seat)).toEqual([0, 1, 2]);
+
+    // Start game, then kick human mid-game -> returns remaining players cleanly to LOBBY
+    guest2.ready = true;
+    room.startGame(host.id);
+    expect(room.phase).toBe('PLAYING');
+
+    room.kickPlayer(host.id, guest2.id);
+    expect(room.phase).toBe('LOBBY');
+    expect(room.players.map((p) => p.id)).toEqual([host.id, bot.id]);
+    expect(room.players.every((p) => p.hand.length === 0)).toBe(true);
+    room.destroy();
+  });
 });

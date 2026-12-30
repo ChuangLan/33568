@@ -250,6 +250,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
   } | null>(null);
   const suppressClickRef = useRef(false);
   const [confirmEndGame, setConfirmEndGame] = useState(false);
+  const [kickModalOpen, setKickModalOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [isDealingAnim, setIsDealingAnim] = useState(false);
@@ -732,6 +733,21 @@ export function TableView({ snapshot, send }: TableViewProps) {
       >
         {me?.autoPlay ? '🤖 取消托管' : '🤖 开启托管'}
       </button>
+      {me?.isHost && players.length > 1 && (
+        <button
+          type="button"
+          onClick={() => {
+            setMenuOpen(false);
+            setKickModalOpen(true);
+          }}
+          className={[
+            'rounded-lg font-bold bg-amber-950/90 text-amber-200 border border-amber-700/80 hover:bg-amber-900',
+            inMenu ? 'w-full py-2.5 px-3 text-sm text-left' : 'px-3 py-1.5 text-xs',
+          ].join(' ')}
+        >
+          👢 踢出玩家
+        </button>
+      )}
       {me?.isHost &&
         (confirmEndGame ? (
           <div className={inMenu ? 'flex gap-2 w-full' : 'flex items-center gap-1'}>
@@ -1259,6 +1275,63 @@ export function TableView({ snapshot, send }: TableViewProps) {
       {!showDealing && <TributeModal snapshot={snapshot} send={send} />}
       {!showDealing && <NegotiateModal snapshot={snapshot} send={send} />}
       <HistoryModal snapshot={snapshot} open={historyOpen} onClose={() => setHistoryOpen(false)} />
+
+      {/* Host kick player modal (available at any time during game) */}
+      {kickModalOpen && me?.isHost && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setKickModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm bg-emerald-950 border border-amber-500/70 rounded-2xl p-4 space-y-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-amber-300">👢 踢出玩家</h3>
+              <button
+                type="button"
+                onClick={() => setKickModalOpen(false)}
+                className="text-emerald-300 hover:text-white text-sm px-2 py-0.5 rounded"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="text-xs text-emerald-200/80">
+              对局进行中踢人会结束当前牌局，并让剩余玩家返回房间准备页。
+            </p>
+            <div className="space-y-2 max-h-64 overflow-y-auto">
+              {players
+                .filter((p) => p.id !== myPlayerId)
+                .map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between gap-2 rounded-xl bg-black/30 border border-emerald-800 px-3 py-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-white truncate">
+                        {p.seat + 1}号 {p.name}
+                      </div>
+                      <div className="text-[11px] text-emerald-300/80">
+                        {config.mode === 'TEAM' ? (p.team === 0 ? '红队' : '蓝队') : '单人'} ·{' '}
+                        {p.isBot ? 'AI' : p.connected ? '在线' : '已断线'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setKickModalOpen(false);
+                        send({ type: 'KICK_PLAYER', targetPlayerId: p.id });
+                      }}
+                      className="shrink-0 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 active:scale-95 text-white text-xs font-extrabold border border-rose-400"
+                    >
+                      踢出
+                    </button>
+                  </div>
+                ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Round / Match end modal */}
       {(phase === 'ROUND_END' || phase === 'MATCH_END') && lastRoundSummary && (

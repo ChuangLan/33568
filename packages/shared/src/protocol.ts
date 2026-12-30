@@ -10,6 +10,7 @@ export type ClientMessage =
   | { type: 'TOGGLE_READY' }
   | { type: 'ADD_BOT' }
   | { type: 'REMOVE_BOT'; botId: string }
+  | { type: 'KICK_PLAYER'; targetPlayerId: string }
   | { type: 'START_GAME' }
   | { type: 'END_GAME' }
   | { type: 'NEXT_ROUND' }

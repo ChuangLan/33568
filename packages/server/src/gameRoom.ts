@@ -303,16 +303,60 @@ export class GameRoom {
   }
 
   removeBot(requesterId: string, botId: string): void {
-    if (this.phase !== 'LOBBY') throw new Error('游戏已开始，无法移除机器人');
+    this.kickPlayer(requesterId, botId);
+  }
+
+  kickPlayer(requesterId: string, targetPlayerId: string): InternalPlayer {
     const req = this.getPlayer(requesterId);
-    if (!req?.isHost) throw new Error('只有房主可以移除机器人');
-    const idx = this.players.findIndex((p) => p.id === botId && p.isBot);
-    if (idx === -1) throw new Error('未找到该机器人');
+    if (!req?.isHost) throw new Error('只有房主可以踢人');
+    if (requesterId === targetPlayerId) throw new Error('房主不能踢出自己');
+    const idx = this.players.findIndex((p) => p.id === targetPlayerId);
+    if (idx === -1) throw new Error('未找到该玩家');
+
     const removed = this.players.splice(idx, 1)[0];
+    const wasInGame = this.phase !== 'LOBBY';
+
+    if (wasInGame) {
+      this.clearTimers();
+      this.flushHistory('HOST_END', Date.now());
+      this.phase = 'LOBBY';
+      this.playSubPhase = 'TURN_NORMAL';
+      this.roundNumber = 0;
+      this.currentTurnPlayerId = null;
+      this.lastPlay = null;
+      this.passedPlayerIds.clear();
+      this.skippedInterceptPlayerIds.clear();
+      this.interceptClosed = true;
+      this.extendNotice = false;
+      this.tribute = null;
+      this.negotiate = null;
+      this.teamProgress = null;
+      this.lastRoundSummary = null;
+      this.finishOrder = [];
+      this.prevFirstFinisherId = null;
+      this.prevCaughtIds = [];
+      this.prevFinishOrder = [];
+      this.prevRemainingCounts = {};
+      for (const p of this.players) {
+        p.hand = [];
+        p.finishedOrder = null;
+        p.lastAction = undefined;
+        p.soloScore = 0;
+        p.autoPlay = p.isBot;
+        p.ready = p.isBot || p.isHost;
+      }
+    }
+
     this.reassignSeats();
     this.syncDefaultDeckAndMode();
-    this.pushAnnouncement(`移除了 ${removed.name}`);
+    this.touchActivity();
+    this.pushAnnouncement(
+      wasInGame
+        ? `房主将 ${removed.name} 移出房间，已返回房间准备页`
+        : `房主将 ${removed.name} 移出了房间`
+    );
     this.broadcast();
+    return removed;
   }
 
   private syncDefaultDeckAndMode(): void {

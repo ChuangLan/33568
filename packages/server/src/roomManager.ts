@@ -271,6 +271,26 @@ export class RoomManager {
         case 'REMOVE_BOT':
           room.removeBot(pid, msg.botId);
           break;
+        case 'KICK_PLAYER': {
+          const kicked = room.kickPlayer(pid, msg.targetPlayerId);
+          if (!kicked.isBot) {
+            const kickedWs = this.playerSockets.get(kicked.id);
+            if (kickedWs) {
+              this.send(kickedWs, {
+                type: 'ERROR',
+                code: 'KICKED',
+                message: '你已被房主移出房间',
+              });
+              const kickedSession = this.sessions.get(kickedWs);
+              if (kickedSession) {
+                kickedSession.roomId = null;
+                kickedSession.playerId = null;
+              }
+              this.playerSockets.delete(kicked.id);
+            }
+          }
+          break;
+        }
         case 'START_GAME':
           room.startGame(pid);
           break;

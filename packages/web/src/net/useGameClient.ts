@@ -77,10 +77,12 @@ export function useGameClient() {
             setError(msg.message);
             if (
               msg.code === 'ROOM_CLOSED' ||
+              msg.code === 'KICKED' ||
               msg.message.includes('已失效') ||
               msg.message.includes('无效的重连凭证') ||
               msg.message.includes('房间不存在') ||
               msg.message.includes('已被管理员关闭') ||
+              msg.message.includes('已被房主移出') ||
               msg.message.includes('已自动结束')
             ) {
               localStorage.removeItem(STORAGE_KEY);

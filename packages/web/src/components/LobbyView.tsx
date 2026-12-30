@@ -93,13 +93,13 @@ export function LobbyView({ snapshot, send, onLeave }: LobbyViewProps) {
                     {p.isHost ? '房主' : p.ready ? '已准备' : '未准备'}
                   </div>
                 </div>
-                {isHost && p.isBot && (
+                {isHost && p.id !== snapshot.myPlayerId && (
                   <button
                     type="button"
-                    onClick={() => send({ type: 'REMOVE_BOT', botId: p.id })}
-                    className="text-xs text-rose-300 px-1.5 py-0.5 rounded hover:bg-rose-900/50"
+                    onClick={() => send({ type: 'KICK_PLAYER', targetPlayerId: p.id })}
+                    className="shrink-0 text-xs font-semibold text-rose-200 bg-rose-900/60 border border-rose-700/70 px-2 py-1 rounded-lg hover:bg-rose-800/80 active:scale-95"
                   >
-                    移除
+                    {p.isBot ? '移除' : '踢出'}
                   </button>
                 )}
               </div>
