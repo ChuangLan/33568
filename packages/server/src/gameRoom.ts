@@ -7,6 +7,7 @@ import {
   createInitialTeamProgress,
   DEFAULT_ROOM_CONFIG,
   evaluateCombo,
+  findHints,
   findPlayableIntercepts,
   formatRank,
   GamePhase,
@@ -127,6 +128,7 @@ export class GameRoom {
 
   private historySeq = 0;
   private playSeq = 0;
+  private autoPassActive = false;
   private finishOrder: string[] = [];
   private prevFirstFinisherId: string | null = null;
   private prevCaughtIds: string[] = [];
@@ -239,6 +241,7 @@ export class GameRoom {
       this.botTimer = null;
     }
     this.deadlineAt = null;
+    this.autoPassActive = false;
   }
 
   private clearPhaseTimer(): void {
@@ -247,6 +250,7 @@ export class GameRoom {
       this.phaseTimer = null;
     }
     this.deadlineAt = null;
+    this.autoPassActive = false;
   }
 
   private pushAnnouncement(msg: string): void {
@@ -1014,9 +1018,47 @@ export class GameRoom {
   private scheduleTurnTimer(): void {
     this.clearPhaseTimer();
     if (this.phase !== 'PLAYING' || this.playSubPhase !== 'TURN_NORMAL') return;
-    if (this.config.turnTimeoutSec > 0) {
-      this.startPhaseTimeout(this.config.turnTimeoutSec, () => this.handleTurnTimeout());
+    if (this.config.turnTimeoutSec <= 0) return;
+
+    const currentPlayer = this.currentTurnPlayerId ? this.getPlayer(this.currentTurnPlayerId) : undefined;
+    if (
+      currentPlayer &&
+      !currentPlayer.isBot &&
+      !currentPlayer.autoPlay &&
+      currentPlayer.hand.length > 0 &&
+      this.lastPlay !== null &&
+      this.lastPlay.playerId !== currentPlayer.id
+    ) {
+      const hints = findHints(
+        currentPlayer.hand,
+        this.lastPlay.combo,
+        this.currentHuiRank,
+        this.config.enable33568
+      );
+      if (hints.length === 0) {
+        const autoPassSec = Math.min(4, this.config.turnTimeoutSec);
+        this.startPhaseTimeout(autoPassSec, () => this.handleAutoPassTimeout(currentPlayer.id));
+        this.autoPassActive = true;
+        return;
+      }
     }
+
+    this.startPhaseTimeout(this.config.turnTimeoutSec, () => this.handleTurnTimeout());
+  }
+
+  private handleAutoPassTimeout(expectedPlayerId: string): void {
+    if (
+      this.phase !== 'PLAYING' ||
+      this.playSubPhase !== 'TURN_NORMAL' ||
+      this.currentTurnPlayerId !== expectedPlayerId ||
+      !this.lastPlay
+    ) {
+      return;
+    }
+    const player = this.getPlayer(expectedPlayerId);
+    if (!player || player.hand.length === 0) return;
+    this.pushAnnouncement(`${player.name} 无牌可出，自动不出`);
+    this.handlePass(player.id);
   }
 
   private startPhaseTimeout(seconds: number, cb: () => void): void {
@@ -1026,6 +1068,7 @@ export class GameRoom {
     this.phaseTimer = setTimeout(() => {
       this.phaseTimer = null;
       this.deadlineAt = null;
+      this.autoPassActive = false;
       try {
         cb();
       } catch (err) {
@@ -1661,6 +1704,8 @@ export class GameRoom {
 
   projectForPlayer(viewerId: string): RoomSnapshot {
     const viewer = this.getPlayer(viewerId);
+    const revealRemainingHands = this.phase === 'ROUND_END' || this.phase === 'MATCH_END';
+    const hui = this.currentHuiRank;
     const publicPlayers: PublicPlayer[] = this.players.map((p) => ({
       id: p.id,
       name: p.name,
@@ -1676,6 +1721,9 @@ export class GameRoom {
       extendRemaining: p.extendRemaining,
       soloScore: p.soloScore,
       lastAction: p.lastAction,
+      ...(revealRemainingHands && p.hand.length > 0
+        ? { remainingCards: sortHand(p.hand, hui) }
+        : {}),
     }));
 
     let tributePublic: TributePublicState | null = null;
@@ -1732,6 +1780,7 @@ export class GameRoom {
       skippedInterceptPlayerIds: [...this.skippedInterceptPlayerIds],
       interceptClosed: this.interceptClosed,
       extendNotice: this.extendNotice,
+      autoPassActive: this.autoPassActive && viewerId === this.currentTurnPlayerId,
       deadlineAt: this.deadlineAt,
       tribute: tributePublic,
       negotiate: negotiatePublic,

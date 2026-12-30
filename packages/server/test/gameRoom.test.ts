@@ -1,5 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { Card, sortHand } from '@poker33568/shared';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GameRoom } from '../src/gameRoom';
+
+function card(id: string, suit: Card['suit'], rank: Card['rank']): Card {
+  return { id, deck: 0, suit, rank };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('GameRoom state machine', () => {
   it('enforces 4 or 6 players for TEAM mode and deals 54 cards in 4-player single deck', () => {
@@ -87,5 +96,134 @@ describe('GameRoom state machine', () => {
     expect(room.players.map((p) => p.id)).toEqual([host.id, bot.id]);
     expect(room.players.every((p) => p.hand.length === 0)).toBe(true);
     room.destroy();
+  });
+
+  it('auto-passes in 4s when human player cannot beat lastPlay and keeps normal timeout when able to beat', () => {
+    vi.useFakeTimers();
+    const room = new GameRoom('TEST04', () => {}, {
+      mode: 'SOLO',
+      deckMode: 'SINGLE',
+      interceptWindowSec: 0,
+      turnTimeoutSec: 30,
+    });
+    const p1 = room.addPlayer('Alice');
+    const p2 = room.addPlayer('Bob');
+    const p3 = room.addPlayer('Carol');
+    p2.ready = true;
+    p3.ready = true;
+    room.startGame(p1.id);
+
+    // Arrange deterministic hands and turn order: Alice -> Bob -> Carol
+    room.currentTurnPlayerId = p1.id;
+    room.lastPlay = null;
+    p1.hand = [card('bj', 'J', 17), card('h3', 'H', 3), card('d6', 'D', 6)];
+    p2.hand = [card('s5', 'S', 5), card('c7', 'C', 7)]; // cannot beat Big Joker
+    p3.hand = [card('h9', 'H', 9), card('s10', 'S', 10)];
+
+    // Alice plays Big Joker -> Bob cannot beat it
+    const beforePlay = Date.now();
+    room.handlePlayCards(p1.id, ['bj']);
+    expect(room.currentTurnPlayerId).toBe(p2.id);
+
+    const bobSnap = room.projectForPlayer(p2.id);
+    const aliceSnap = room.projectForPlayer(p1.id);
+    expect(bobSnap.autoPassActive).toBe(true);
+    expect(aliceSnap.autoPassActive).toBe(false);
+    expect(bobSnap.deadlineAt).not.toBeNull();
+    expect(bobSnap.deadlineAt! - beforePlay).toBe(4000);
+
+    // After 3.9s Bob still has the turn; at 4s Bob auto-passes
+    vi.advanceTimersByTime(3900);
+    expect(room.currentTurnPlayerId).toBe(p2.id);
+
+    vi.advanceTimersByTime(100);
+    expect(room.currentTurnPlayerId).toBe(p3.id);
+    expect(room.passedPlayerIds.has(p2.id)).toBe(true);
+    expect(room.announcements.some((a) => a.includes('Bob 无牌可出，自动不出'))).toBe(true);
+    expect(room.projectForPlayer(p2.id).autoPassActive).toBe(false);
+
+    // Now test a human player who CAN beat lastPlay -> normal 30s timeout, autoPassActive = false
+    // Carol also cannot beat Big Joker, so let Carol auto-pass to give Alice a fresh lead
+    vi.advanceTimersByTime(4000);
+    expect(room.currentTurnPlayerId).toBe(p1.id);
+    expect(room.lastPlay).toBeNull();
+
+    const beforeSmallPlay = Date.now();
+    room.handlePlayCards(p1.id, ['h3']); // Bob has 5 and 7, both beat 3
+    expect(room.currentTurnPlayerId).toBe(p2.id);
+    const bobCanBeatSnap = room.projectForPlayer(p2.id);
+    expect(bobCanBeatSnap.autoPassActive).toBe(false);
+    expect(bobCanBeatSnap.deadlineAt! - beforeSmallPlay).toBe(30000);
+
+    // 4 seconds pass -> Bob is NOT auto-passed because he can beat
+    vi.advanceTimersByTime(4000);
+    expect(room.currentTurnPlayerId).toBe(p2.id);
+
+    room.destroy();
+  });
+
+  it('reveals sorted remainingCards ONLY during ROUND_END and MATCH_END, never during PLAYING', () => {
+    // 1. ROUND_END check (high soloTargetScore so round 1 ends in ROUND_END)
+    const room = new GameRoom('TEST05', () => {}, {
+      mode: 'SOLO',
+      deckMode: 'SINGLE',
+      interceptWindowSec: 0,
+      turnTimeoutSec: 0,
+      soloTargetScore: 99,
+    });
+    const p1 = room.addPlayer('P1');
+    const p2 = room.addPlayer('P2');
+    p2.ready = true;
+    room.startGame(p1.id);
+
+    // During PLAYING, remainingCards must be strictly undefined for every player
+    const playingSnap = room.projectForPlayer(p1.id);
+    expect(playingSnap.phase).toBe('PLAYING');
+    expect(playingSnap.players.every((p) => p.remainingCards === undefined)).toBe(true);
+
+    // Set deterministic hands so P1 finishes immediately while P2 has unsorted remaining cards
+    room.currentTurnPlayerId = p1.id;
+    room.lastPlay = null;
+    p1.hand = [card('h9', 'H', 9)];
+    p2.hand = [card('c3', 'C', 3), card('bj', 'J', 17), card('d14', 'D', 14), card('s8', 'S', 8)];
+
+    room.handlePlayCards(p1.id, ['h9']);
+    expect(room.phase).toBe('ROUND_END');
+
+    const roundEndSnap = room.projectForPlayer(p1.id);
+    const pubP1 = roundEndSnap.players.find((p) => p.id === p1.id)!;
+    const pubP2 = roundEndSnap.players.find((p) => p.id === p2.id)!;
+    expect(pubP1.remainingCards).toBeUndefined();
+    expect(pubP2.remainingCards).toEqual(sortHand(p2.hand, room.currentHuiRank));
+    expect(pubP2.remainingCards?.map((c) => c.id)).toEqual(['bj', 'd14', 's8', 'c3']);
+    room.destroy();
+
+    // 2. MATCH_END check (soloTargetScore: 1 so round 1 ends in MATCH_END)
+    const matchRoom = new GameRoom('TEST06', () => {}, {
+      mode: 'SOLO',
+      deckMode: 'SINGLE',
+      interceptWindowSec: 0,
+      turnTimeoutSec: 0,
+      soloTargetScore: 1,
+    });
+    const m1 = matchRoom.addPlayer('M1');
+    const m2 = matchRoom.addPlayer('M2');
+    m2.ready = true;
+    matchRoom.startGame(m1.id);
+
+    matchRoom.currentTurnPlayerId = m1.id;
+    matchRoom.lastPlay = null;
+    m1.hand = [card('h10', 'H', 10)];
+    m2.hand = [card('s4', 'S', 4), card('h15', 'H', 15)];
+
+    matchRoom.handlePlayCards(m1.id, ['h10']);
+    expect(matchRoom.phase).toBe('MATCH_END');
+
+    const matchEndSnap = matchRoom.projectForPlayer(m1.id);
+    expect(matchEndSnap.players.find((p) => p.id === m1.id)!.remainingCards).toBeUndefined();
+    expect(matchEndSnap.players.find((p) => p.id === m2.id)!.remainingCards).toEqual(
+      sortHand(m2.hand, matchRoom.currentHuiRank)
+    );
+    matchRoom.destroy();
   });
 });
