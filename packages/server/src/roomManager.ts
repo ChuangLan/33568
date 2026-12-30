@@ -259,6 +259,9 @@ export class RoomManager {
         case 'SYNC':
           this.send(ws, { type: 'SNAPSHOT', snapshot: room.projectForPlayer(pid) });
           break;
+        case 'LEAVE_ROOM':
+          this.leaveRoom(room, pid);
+          break;
         case 'UPDATE_CONFIG':
           room.updateConfig(pid, msg.config);
           break;
@@ -343,6 +346,25 @@ export class RoomManager {
     } catch (err) {
       const message = err instanceof Error ? err.message : '操作失败';
       this.send(ws, { type: 'ERROR', code: 'ACTION_ERROR', message });
+    }
+  }
+
+  private leaveRoom(room: GameRoom, playerId: string): void {
+    room.leaveRoom(playerId);
+
+    // Detach every socket of this player (e.g. a second tab) so room updates cannot pull them back in
+    this.playerSockets.delete(playerId);
+    for (const session of this.sessions.values()) {
+      if (session.playerId !== playerId) continue;
+      session.roomId = null;
+      session.playerId = null;
+      this.send(session.ws, { type: 'LEFT_ROOM' });
+    }
+
+    // Finished games were already saved when the room returned to the lobby
+    if (room.players.every((p) => p.isBot)) {
+      room.destroy();
+      this.rooms.delete(room.roomId);
     }
   }
 

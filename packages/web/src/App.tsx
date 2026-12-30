@@ -6,7 +6,7 @@ import { TableView } from './components/TableView';
 import { useGameClient } from './net/useGameClient';
 
 export function App() {
-  const { connected, snapshot, error, send, clearSession } = useGameClient();
+  const { connected, snapshot, error, send, leaveRoom } = useGameClient();
 
   useEffect(() => {
     const handler = () => unlockAudio();
@@ -31,7 +31,7 @@ export function App() {
       {!snapshot ? (
         <HomeView connected={connected} send={send} />
       ) : snapshot.phase === 'LOBBY' ? (
-        <LobbyView snapshot={snapshot} send={send} onLeave={clearSession} />
+        <LobbyView snapshot={snapshot} send={send} onLeave={leaveRoom} />
       ) : (
         <TableView snapshot={snapshot} send={send} />
       )}

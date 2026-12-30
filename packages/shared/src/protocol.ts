@@ -6,6 +6,7 @@ export type ClientMessage =
   | { type: 'CREATE_ROOM'; playerName: string; config?: Partial<RoomConfig> }
   | { type: 'JOIN_ROOM'; roomId: string; playerName: string }
   | { type: 'RECONNECT'; roomId: string; playerToken: string }
+  | { type: 'LEAVE_ROOM' }
   | { type: 'UPDATE_CONFIG'; config: Partial<RoomConfig> }
   | { type: 'TOGGLE_READY' }
   | { type: 'ADD_BOT' }
@@ -31,5 +32,6 @@ export type ClientMessage =
 export type ServerMessage =
   | { type: 'PONG' }
   | { type: 'WELCOME'; roomId: string; playerId: string; playerToken: string }
+  | { type: 'LEFT_ROOM' }
   | { type: 'SNAPSHOT'; snapshot: RoomSnapshot }
   | { type: 'ERROR'; code: string; message: string };

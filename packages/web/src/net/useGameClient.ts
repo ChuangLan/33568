@@ -25,10 +25,8 @@ export function useGameClient() {
     }
   }, []);
 
-  const clearSession = useCallback(() => {
-    localStorage.removeItem(STORAGE_KEY);
-    setSnapshot(null);
-  }, []);
+  // The local session is cleared when the server confirms with LEFT_ROOM
+  const leaveRoom = useCallback(() => send({ type: 'LEAVE_ROOM' }), [send]);
 
   useEffect(() => {
     let disposed = false;
@@ -73,6 +71,9 @@ export function useGameClient() {
             window.history.replaceState({}, '', u.toString());
           } else if (msg.type === 'SNAPSHOT') {
             setSnapshot(msg.snapshot);
+          } else if (msg.type === 'LEFT_ROOM') {
+            localStorage.removeItem(STORAGE_KEY);
+            setSnapshot(null);
           } else if (msg.type === 'ERROR') {
             setError(msg.message);
             if (
@@ -124,5 +125,5 @@ export function useGameClient() {
     return () => window.clearTimeout(t);
   }, [error]);
 
-  return { connected, snapshot, error, send, clearSession };
+  return { connected, snapshot, error, send, leaveRoom };
 }
