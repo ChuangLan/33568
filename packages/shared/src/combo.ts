@@ -298,7 +298,7 @@ export function checkIntercept(
 }
 
 export interface SpecialHandGroup {
-  kind: '33568' | '414' | 'DOUBLE_STRAIGHT' | 'STRAIGHT';
+  kind: '33568' | '414' | 'JOKER_BOMB' | 'BOMB' | 'TRIPLE_BOMB' | 'DOUBLE_STRAIGHT' | 'STRAIGHT';
   label: string;
   colorGrade: number;
   cards: Card[];
@@ -338,8 +338,11 @@ function pickBestCombination(pools: Card[][]): { cards: Card[]; grade: number } 
  * Auto-groups hand prioritizing:
  * 1. 33568 (highest color grade)
  * 2. 414 (highest color grade)
- * 3. Double straights (3+ consecutive pairs, 3..K, including 会儿 by natural rank; avoids breaking 4+ bombs)
- * 4. Single straights (5+ consecutive singles, 3..K, including 会儿 by natural rank; avoids breaking 4+ bombs)
+ * 3. Joker bombs (2..4 jokers)
+ * 4. 4..8-of-a-kind bombs (sorted by count desc, then effective power desc)
+ * 5. 3-of-a-kind bombs (三条炸, sorted by effective power desc)
+ * 6. Double straights (3+ consecutive pairs, 3..A, including 会儿 by natural rank)
+ * 7. Single straights (5+ consecutive singles, 3..K, including 会儿 by natural rank)
  * followed by remaining cards sorted normally.
  */
 export function groupHandWithSpecials(
@@ -376,6 +379,68 @@ export function groupHandWithSpecials(
     groups.push({ kind: '414', label: '🔥414', colorGrade: best.grade, cards: best.cards });
   }
 
+  // Extract Joker Bomb (2..4 jokers)
+  const jokers = sortHand(
+    remaining.filter((c) => isJoker(c.rank)),
+    huiRank
+  );
+  if (jokers.length >= 2 && jokers.length <= 4) {
+    const smallCount = jokers.filter((c) => c.rank === 16).length;
+    const bigCount = jokers.filter((c) => c.rank === 17).length;
+    let label = '🃏王炸';
+    if (jokers.length === 4) label = '🃏四王炸';
+    else if (jokers.length === 3) label = '🃏三王炸';
+    else if (bigCount === 2) label = '🃏双大王';
+    else if (smallCount === 2) label = '🃏双小王';
+    else label = '🃏大小王';
+
+    const used = new Set(jokers.map((c) => c.id));
+    remaining = remaining.filter((c) => !used.has(c.id));
+    groups.push({ kind: 'JOKER_BOMB', label, colorGrade: 0, cards: jokers });
+  }
+
+  // Extract 4..8-of-a-kind bombs and 3-of-a-kind bombs (三条炸)
+  const countMap = new Map<Rank, Card[]>();
+  for (const c of remaining) {
+    if (!isJoker(c.rank)) {
+      const list = countMap.get(c.rank) ?? [];
+      list.push(c);
+      countMap.set(c.rank, list);
+    }
+  }
+
+  const countNames: Record<number, string> = {
+    3: '三条',
+    4: '四条',
+    5: '五条',
+    6: '六条',
+    7: '七条',
+    8: '八条',
+  };
+
+  const rankBombs = [...countMap.entries()]
+    .filter(([, cards]) => cards.length >= 3 && cards.length <= 8)
+    .sort((a, b) => {
+      if (b[1].length !== a[1].length) return b[1].length - a[1].length;
+      return getEffectiveRankPower(b[0], huiRank) - getEffectiveRankPower(a[0], huiRank);
+    });
+
+  if (rankBombs.length > 0) {
+    const usedBombIds = new Set<string>();
+    for (const [rank, cards] of rankBombs) {
+      const sorted = sortHand(cards, huiRank);
+      for (const c of sorted) usedBombIds.add(c.id);
+      const countLabel = countNames[sorted.length] ?? `${sorted.length}条`;
+      groups.push({
+        kind: sorted.length >= 4 ? 'BOMB' : 'TRIPLE_BOMB',
+        label: `💣${countLabel}${formatRank(rank)}`,
+        colorGrade: 0,
+        cards: sorted,
+      });
+    }
+    remaining = remaining.filter((c) => !usedBombIds.has(c.id));
+  }
+
   // Extract double straights (3+ consecutive pairs, natural ranks 3..A, including 会儿)
   while (true) {
     const byRank = new Map<number, Card[]>();
@@ -390,8 +455,7 @@ export function groupHandWithSpecials(
     let curRun: number[] = [];
     for (let r = 3; r <= 14; r++) {
       const list = byRank.get(r);
-      // Do not break 4+ bombs when auto-grouping
-      if (list && list.length >= 2 && list.length < 4) {
+      if (list && list.length >= 2) {
         curRun.push(r);
         if (curRun.length > bestRun.length) bestRun = [...curRun];
       } else {
@@ -423,7 +487,7 @@ export function groupHandWithSpecials(
     let curRun: number[] = [];
     for (let r = 3; r <= 13; r++) {
       const list = byRank.get(r);
-      if (list && list.length >= 1 && list.length < 4) {
+      if (list && list.length >= 1) {
         curRun.push(r);
         if (curRun.length > bestRun.length) bestRun = [...curRun];
       } else {

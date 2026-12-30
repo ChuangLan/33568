@@ -378,6 +378,9 @@ export function TableView({ snapshot, send }: TableViewProps) {
   );
 
   // Clear pile & trigger dealing animation on new round
+  const isPendingDeal = snapshot.roundNumber > 0 && snapshot.roundNumber !== lastDealtRoundRef.current;
+  const showDealing = isDealingAnim || isPendingDeal;
+
   useEffect(() => {
     setTablePile([]);
     setCustomOrder(null);
@@ -897,7 +900,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
 
         {/* Scattered pile + Dealing animation */}
         <div className="relative w-full flex-1 flex items-center justify-center min-h-[96px] pointer-events-none">
-          {isDealingAnim && (
+          {showDealing && (
             <div className="absolute inset-0 z-40 flex items-center justify-center pointer-events-none">
               <div className="relative w-12 h-18 sm:w-16 sm:h-24">
                 <div className="absolute inset-0 translate-x-1 translate-y-1 rounded-lg card-back border-2 border-white/80 shadow-xl" />
@@ -930,7 +933,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
             </div>
           )}
 
-          {!isDealingAnim && tablePile.length === 0 && !lastPlay && (
+          {!showDealing && tablePile.length === 0 && !lastPlay && (
             <div className="text-xs text-emerald-200/70 bg-black/25 px-3 py-1 rounded-full">
               自由领出阶段
             </div>
@@ -999,7 +1002,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
             );
           })}
 
-          {!isDealingAnim && tablePile.length > 0 && !lastPlay && (
+          {!showDealing && tablePile.length > 0 && !lastPlay && (
             <div className="z-30 px-3 py-1 rounded-full bg-black/65 border border-amber-400/70 text-amber-200 text-xs font-bold shadow-lg">
               新一轮 · 自由领出
             </div>
@@ -1094,22 +1097,28 @@ export function TableView({ snapshot, send }: TableViewProps) {
           )}
         </div>
 
-        {/* Quick one-tap group pills in portrait multi-row mode */}
-        {useMultiRows && !customOrderedHand && groupSpecials && groupedHand.groups.length > 0 && (
+        {/* Quick one-tap bomb & combo pills in portrait multi-row mode */}
+        {useMultiRows && groupedHand.groups.length > 0 && (
           <div className="flex flex-wrap justify-center gap-1.5 px-3 mb-1">
             {groupedHand.groups.map((grp, gIdx) => {
               const grpIds = grp.cards.map((c) => c.id);
               const allSelected = grpIds.every((id) => selectedIds.includes(id));
+              const isSuper = grp.kind === '33568' || grp.kind === '414';
+              const isBomb = grp.kind === 'JOKER_BOMB' || grp.kind === 'BOMB' || grp.kind === 'TRIPLE_BOMB';
               return (
                 <button
                   key={`${grp.kind}-${gIdx}`}
                   type="button"
                   onClick={() => toggleGroupSelect(grpIds)}
                   className={[
-                    'px-2.5 py-0.5 rounded-full text-[11px] font-black border shadow',
+                    'px-2.5 py-0.5 rounded-full text-[11px] font-black border shadow active:scale-95',
                     allSelected
                       ? 'bg-amber-400 text-emerald-950 border-amber-200'
-                      : 'bg-purple-600/90 text-white border-purple-300',
+                      : isSuper
+                        ? 'bg-purple-600/90 text-white border-purple-300'
+                        : isBomb
+                          ? 'bg-rose-600/90 text-white border-rose-300'
+                          : 'bg-teal-600/90 text-white border-teal-300',
                   ].join(' ')}
                 >
                   {grp.label}
@@ -1169,6 +1178,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
                     const grpIds = grp.cards.map((c) => c.id);
                     const allSelected = grpIds.every((id) => selectedIds.includes(id));
                     const isSuper = grp.kind === '33568' || grp.kind === '414';
+                    const isBomb = grp.kind === 'JOKER_BOMB' || grp.kind === 'BOMB' || grp.kind === 'TRIPLE_BOMB';
                     return (
                       <div key={`${grp.kind}-${gIdx}`} className="relative flex items-end">
                         <button
@@ -1180,7 +1190,9 @@ export function TableView({ snapshot, send }: TableViewProps) {
                               ? 'bg-amber-400 text-emerald-950 border-amber-200'
                               : isSuper
                                 ? 'bg-purple-600/90 text-white border-purple-300'
-                                : 'bg-teal-600/90 text-white border-teal-300',
+                                : isBomb
+                                  ? 'bg-rose-600/90 text-white border-rose-300'
+                                  : 'bg-teal-600/90 text-white border-teal-300',
                           ].join(' ')}
                         >
                           {grp.label}
@@ -1188,7 +1200,11 @@ export function TableView({ snapshot, send }: TableViewProps) {
                         <div
                           className={[
                             'flex items-end rounded-xl ring-2 p-0.5',
-                            isSuper ? 'ring-purple-400/60 bg-purple-950/30' : 'ring-teal-400/60 bg-teal-950/30',
+                            isSuper
+                              ? 'ring-purple-400/60 bg-purple-950/30'
+                              : isBomb
+                                ? 'ring-rose-400/60 bg-rose-950/30'
+                                : 'ring-teal-400/60 bg-teal-950/30',
                           ].join(' ')}
                         >
                           {grp.cards.map((card, idx) => (
@@ -1239,9 +1255,9 @@ export function TableView({ snapshot, send }: TableViewProps) {
         )}
       </div>
 
-      {/* Overlays */}
-      <TributeModal snapshot={snapshot} send={send} />
-      <NegotiateModal snapshot={snapshot} send={send} />
+      {/* Overlays (wait for dealing animation to finish before showing tribute/negotiate modals) */}
+      {!showDealing && <TributeModal snapshot={snapshot} send={send} />}
+      {!showDealing && <NegotiateModal snapshot={snapshot} send={send} />}
       <HistoryModal snapshot={snapshot} open={historyOpen} onClose={() => setHistoryOpen(false)} />
 
       {/* Round / Match end modal */}

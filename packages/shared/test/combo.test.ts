@@ -307,4 +307,25 @@ describe('Special hand auto-grouping (33568 / 414)', () => {
     expect(followHints).toHaveLength(1);
     expect(followHints[0]).toHaveLength(3); // intact 414!
   });
+
+  it('extracts all bomb types (王炸, 四条+, 三条炸) for quick-select buttons without splitting them', () => {
+    const hand = [
+      card(16, 'J', 0),
+      card(17, 'J', 0), // 大小王
+      card(9, 'H', 0),
+      card(9, 'S', 0),
+      card(9, 'D', 0),
+      card(9, 'C', 0),
+      card(9, 'H', 1), // 五条9
+      card(13, 'H', 0),
+      card(13, 'S', 0),
+      card(13, 'D', 0), // 三条K
+      card(7, 'C', 0),
+    ];
+    const { groups, rest } = groupHandWithSpecials(hand, null, true);
+    expect(groups.map((g) => g.kind)).toEqual(['JOKER_BOMB', 'BOMB', 'TRIPLE_BOMB']);
+    expect(groups.map((g) => g.label)).toEqual(['🃏大小王', '💣五条9', '💣三条K']);
+    expect(rest).toHaveLength(1);
+    expect(rest[0].rank).toBe(7);
+  });
 });
