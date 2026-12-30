@@ -253,8 +253,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
   const [kickModalOpen, setKickModalOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [isDealingAnim, setIsDealingAnim] = useState(false);
-  const lastDealtRoundRef = useRef<number>(0);
+  const [lastDealtRound, setLastDealtRound] = useState(0);
   const [tablePile, setTablePile] = useState<ScatteredPlay[]>([]);
   const [voiceOn, setVoiceOn] = useState(() => isVoiceEnabled());
   const lastSpokenSeqRef = useRef<number>(0);
@@ -378,19 +377,16 @@ export function TableView({ snapshot, send }: TableViewProps) {
     [myHand, huiRank, config.enable33568]
   );
 
-  // Clear pile & trigger dealing animation on new round
-  const isPendingDeal = snapshot.roundNumber > 0 && snapshot.roundNumber !== lastDealtRoundRef.current;
-  const showDealing = isDealingAnim || isPendingDeal;
+  // Clear pile & show dealing animation on new round. A round only counts as dealt once
+  // its timer fires, so the timer restarts correctly if the effect re-runs (StrictMode).
+  const showDealing = snapshot.roundNumber > 0 && snapshot.roundNumber !== lastDealtRound;
 
   useEffect(() => {
     setTablePile([]);
     setCustomOrder(null);
-    if (snapshot.roundNumber > 0 && snapshot.roundNumber !== lastDealtRoundRef.current) {
-      lastDealtRoundRef.current = snapshot.roundNumber;
-      setIsDealingAnim(true);
-      const t = window.setTimeout(() => setIsDealingAnim(false), 2300);
-      return () => window.clearTimeout(t);
-    }
+    if (snapshot.roundNumber <= 0) return;
+    const t = window.setTimeout(() => setLastDealtRound(snapshot.roundNumber), 2300);
+    return () => window.clearTimeout(t);
   }, [snapshot.roundNumber]);
 
   // Accumulate scattered pile + AI voice
