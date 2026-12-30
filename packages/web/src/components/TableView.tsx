@@ -682,6 +682,24 @@ export function TableView({ snapshot, send }: TableViewProps) {
       <button
         type="button"
         onClick={() => {
+          cycleSortMode();
+          setMenuOpen(false);
+        }}
+        className={[
+          'rounded-lg font-bold border',
+          inMenu ? 'w-full py-2.5 px-3 text-sm text-left' : 'px-3 py-1.5 text-xs',
+          customOrder
+            ? 'bg-cyan-400 text-slate-950 border-cyan-200'
+            : groupSpecials
+              ? 'bg-purple-600/90 text-white border-purple-300'
+              : 'bg-emerald-900/80 text-emerald-100 border-emerald-700',
+        ].join(' ')}
+      >
+        {customOrder ? '🔄 恢复自动理牌' : groupSpecials ? '✨ 理牌: 组牌' : '🔢 理牌: 点数'}
+      </button>
+      <button
+        type="button"
+        onClick={() => {
           setReorderMode((v) => !v);
           setMenuOpen(false);
         }}
@@ -794,6 +812,20 @@ export function TableView({ snapshot, send }: TableViewProps) {
         <div className="flex lg:hidden items-center gap-1.5 shrink-0">
           <button
             type="button"
+            onClick={cycleSortMode}
+            className={[
+              'px-2.5 py-1.5 rounded-lg text-xs font-extrabold border',
+              customOrder
+                ? 'bg-cyan-400 text-slate-950 border-cyan-200'
+                : groupSpecials
+                  ? 'bg-purple-600/90 text-white border-purple-300'
+                  : 'bg-emerald-900/80 text-emerald-100 border-emerald-700',
+            ].join(' ')}
+          >
+            {customOrder ? '理牌↺' : groupSpecials ? '组牌' : '点数'}
+          </button>
+          <button
+            type="button"
             onClick={() => setMenuOpen((v) => !v)}
             className="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-emerald-800/90 text-white border border-emerald-500/70"
           >
@@ -821,7 +853,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
       <div
         className={[
           'relative flex-1 min-h-0 flex flex-col items-center justify-center px-3',
-          isPortrait ? 'pt-14' : '',
+          isPortrait ? 'pt-20' : '',
         ].join(' ')}
       >
         {/* Opponent seats positioned cleanly INSIDE arena (never colliding with header) */}
@@ -975,103 +1007,91 @@ export function TableView({ snapshot, send }: TableViewProps) {
         </div>
       </div>
 
-      {/* Bottom player zone: generous thumb-friendly action buttons + adaptive 1-row or 2-row hand */}
+      {/* Bottom player zone: generous thumb-friendly action buttons + adaptive 1/2/3-row hand + safe-area footer */}
       <div
+        style={{
+          paddingBottom: isMobileLandscape
+            ? 'max(8px, env(safe-area-inset-bottom, 0px))'
+            : 'max(20px, calc(env(safe-area-inset-bottom, 0px) + 12px))',
+          paddingLeft: 'env(safe-area-inset-left, 0px)',
+          paddingRight: 'env(safe-area-inset-right, 0px)',
+        }}
         className={[
-          'z-20 flex flex-col items-center bg-gradient-to-t from-black/65 via-black/30 to-transparent shrink-0',
-          isMobileLandscape ? 'pb-1.5 pt-0.5' : 'pb-3 pt-1',
+          'z-20 flex flex-col items-center bg-gradient-to-t from-black/75 via-black/35 to-transparent shrink-0',
+          isMobileLandscape ? 'pt-0.5' : 'pt-1',
         ].join(' ')}
       >
-        {/* Action bar aligned horizontally: Play/Pass/Hint/Intercept on left-center + Auto-Sort button on far right (zero overlap) */}
+        {/* Action bar: Play / Pass / Hint / Intercept centered cleanly */}
         <div
           className={[
-            'w-full max-w-2xl px-2.5 sm:px-4 flex items-center justify-between gap-2',
+            'w-full max-w-xl px-4 flex items-center justify-center gap-2.5 sm:gap-3',
             isMobileLandscape ? 'mb-1.5 min-h-[40px]' : 'mb-2 min-h-[44px]',
           ].join(' ')}
         >
-          <div className="flex-1 flex items-center justify-center gap-2 sm:gap-3 min-w-0">
-            {myIntercepts.length > 0 && lastPlay && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => send({ type: 'SKIP_INTERCEPT', playSeq: lastPlay.playSeq })}
-                  className="min-h-[42px] px-5 py-1.5 rounded-full bg-slate-800/95 hover:bg-slate-700 active:scale-95 text-white font-extrabold text-sm sm:text-base shadow-lg border border-slate-500"
-                >
-                  不出
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    send({
-                      type: 'INTERCEPT',
-                      playSeq: lastPlay.playSeq,
-                      cardIds: myIntercepts[0].map((c) => c.id),
-                    })
-                  }
-                  className="min-h-[42px] px-5 py-1.5 rounded-full bg-rose-500 hover:bg-rose-400 active:scale-95 text-white font-black text-sm sm:text-base shadow-lg shadow-rose-950/60 border border-rose-300"
-                >
-                  ⚡ {lastPlay.combo.type === 'SINGLE' ? '岔！' : '点！'}
-                </button>
-              </>
-            )}
+          {myIntercepts.length > 0 && lastPlay && (
+            <>
+              <button
+                type="button"
+                onClick={() => send({ type: 'SKIP_INTERCEPT', playSeq: lastPlay.playSeq })}
+                className="min-h-[42px] px-6 py-1.5 rounded-full bg-slate-800/95 hover:bg-slate-700 active:scale-95 text-white font-extrabold text-sm sm:text-base shadow-lg border border-slate-500"
+              >
+                不出
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  send({
+                    type: 'INTERCEPT',
+                    playSeq: lastPlay.playSeq,
+                    cardIds: myIntercepts[0].map((c) => c.id),
+                  })
+                }
+                className="min-h-[42px] px-6 py-1.5 rounded-full bg-rose-500 hover:bg-rose-400 active:scale-95 text-white font-black text-sm sm:text-base shadow-lg shadow-rose-950/60 border border-rose-300"
+              >
+                ⚡ {lastPlay.combo.type === 'SINGLE' ? '岔！' : '点！'}
+              </button>
+            </>
+          )}
 
-            {isMyNormalTurn && (
-              <>
-                <button
-                  type="button"
-                  disabled={!canPass}
-                  onClick={() => {
-                    setSelectedIds([]);
-                    send({ type: 'PASS' });
-                  }}
-                  className={[
-                    'flex-1 max-w-[96px] rounded-full bg-slate-800/95 hover:bg-slate-700 border border-slate-500 disabled:opacity-35 text-white font-extrabold shadow-lg active:scale-95',
-                    isMobileLandscape ? 'min-h-[38px] text-xs sm:text-sm' : 'min-h-[44px] text-sm sm:text-base',
-                  ].join(' ')}
-                >
-                  不出
-                </button>
-                <button
-                  type="button"
-                  onClick={handleHint}
-                  className={[
-                    'flex-1 max-w-[96px] rounded-full bg-sky-500 hover:bg-sky-400 text-white font-extrabold shadow-lg active:scale-95 border border-sky-300',
-                    isMobileLandscape ? 'min-h-[38px] text-xs sm:text-sm' : 'min-h-[44px] text-sm sm:text-base',
-                  ].join(' ')}
-                >
-                  提示
-                </button>
-                <button
-                  type="button"
-                  disabled={selectedIds.length === 0}
-                  onClick={handlePlay}
-                  className={[
-                    'flex-[1.2] max-w-[128px] rounded-full bg-amber-400 hover:bg-amber-300 disabled:opacity-35 text-emerald-950 font-black shadow-lg active:scale-95 border border-amber-200',
-                    isMobileLandscape ? 'min-h-[38px] text-xs sm:text-sm' : 'min-h-[44px] text-sm sm:text-base',
-                  ].join(' ')}
-                >
-                  出牌 {selectedIds.length > 0 ? `(${selectedIds.length})` : ''}
-                </button>
-              </>
-            )}
-          </div>
-
-          {/* Dedicated Auto-Sort button aligned on the right above hand cards */}
-          <button
-            type="button"
-            onClick={cycleSortMode}
-            className={[
-              'shrink-0 px-3 sm:px-4 rounded-full font-extrabold border shadow-lg active:scale-95 whitespace-nowrap',
-              isMobileLandscape ? 'min-h-[38px] text-xs' : 'min-h-[44px] text-xs sm:text-sm',
-              customOrder
-                ? 'bg-cyan-400 text-slate-950 border-cyan-200'
-                : groupSpecials
-                  ? 'bg-purple-600/95 text-white border-purple-300'
-                  : 'bg-emerald-800/95 text-emerald-100 border-emerald-500',
-            ].join(' ')}
-          >
-            {customOrder ? '理牌 ↺' : groupSpecials ? '理牌: 组牌' : '理牌: 点数'}
-          </button>
+          {isMyNormalTurn && (
+            <>
+              <button
+                type="button"
+                disabled={!canPass}
+                onClick={() => {
+                  setSelectedIds([]);
+                  send({ type: 'PASS' });
+                }}
+                className={[
+                  'flex-1 max-w-[104px] rounded-full bg-slate-800/95 hover:bg-slate-700 border border-slate-500 disabled:opacity-35 text-white font-extrabold shadow-lg active:scale-95',
+                  isMobileLandscape ? 'min-h-[38px] text-xs sm:text-sm' : 'min-h-[44px] text-sm sm:text-base',
+                ].join(' ')}
+              >
+                不出
+              </button>
+              <button
+                type="button"
+                onClick={handleHint}
+                className={[
+                  'flex-1 max-w-[104px] rounded-full bg-sky-500 hover:bg-sky-400 text-white font-extrabold shadow-lg active:scale-95 border border-sky-300',
+                  isMobileLandscape ? 'min-h-[38px] text-xs sm:text-sm' : 'min-h-[44px] text-sm sm:text-base',
+                ].join(' ')}
+              >
+                提示
+              </button>
+              <button
+                type="button"
+                disabled={selectedIds.length === 0}
+                onClick={handlePlay}
+                className={[
+                  'flex-[1.2] max-w-[136px] rounded-full bg-amber-400 hover:bg-amber-300 disabled:opacity-35 text-emerald-950 font-black shadow-lg active:scale-95 border border-amber-200',
+                  isMobileLandscape ? 'min-h-[38px] text-xs sm:text-sm' : 'min-h-[44px] text-sm sm:text-base',
+                ].join(' ')}
+              >
+                出牌 {selectedIds.length > 0 ? `(${selectedIds.length})` : ''}
+              </button>
+            </>
+          )}
         </div>
 
         {/* Quick one-tap group pills in portrait multi-row mode */}
@@ -1203,16 +1223,18 @@ export function TableView({ snapshot, send }: TableViewProps) {
           )}
         </div>
 
-        {/* Compact portrait self info footer */}
+        {/* Compact portrait self info footer with generous horizontal & bottom safe inset */}
         {isPortrait && me && (
-          <div className="w-full px-3 pt-1 flex items-center justify-between text-[11px] text-emerald-200/90">
-            <span>
+          <div className="w-full px-6 pt-1.5 flex items-center justify-between gap-2 text-xs font-medium text-emerald-100/95">
+            <span className="truncate">
               {me.seat + 1}号 {me.name} ·{' '}
               <strong className={me.team === 0 ? 'text-rose-300' : 'text-sky-300'}>
                 {config.mode === 'TEAM' ? (me.team === 0 ? '红队' : '蓝队') : `${me.soloScore}分`}
               </strong>
             </span>
-            <span>手牌 {myHand.length} 张 · {reorderMode ? '拖拽换位中' : '滑动可多选'}</span>
+            <span className="shrink-0 text-emerald-200">
+              手牌 {myHand.length} 张 · {reorderMode ? '拖拽换位' : '滑动多选'}
+            </span>
           </div>
         )}
       </div>
