@@ -875,7 +875,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
         {opponentEntries.map(({ player, anchor }) => (
           <div
             key={player.id}
-            className={`absolute z-10 ${isPortrait ? PORTRAIT_ANCHOR_POS_CLASS[anchor] : ANCHOR_POS_CLASS[anchor]}`}
+            className={`absolute z-20 ${isPortrait ? PORTRAIT_ANCHOR_POS_CLASS[anchor] : ANCHOR_POS_CLASS[anchor]}`}
           >
             <OpponentBadge
               player={player}
@@ -910,10 +910,10 @@ export function TableView({ snapshot, send }: TableViewProps) {
           )}
         </div>
 
-        {/* Scattered pile + Dealing animation */}
-        <div className="relative w-full flex-1 flex items-center justify-center min-h-[96px] pointer-events-none">
+        {/* Scattered pile + Dealing animation (isolated stacking context so pile z-index never bleeds into HUD/opponents) */}
+        <div className="relative isolate z-10 w-full flex-1 flex items-center justify-center min-h-[96px] pointer-events-none">
           {showDealing && (
-            <div className="absolute inset-0 z-40 flex items-center justify-center pointer-events-none">
+            <div className="absolute inset-0 z-[70] flex items-center justify-center pointer-events-none">
               <div className="relative w-12 h-18 sm:w-16 sm:h-24">
                 <div className="absolute inset-0 translate-x-1 translate-y-1 rounded-lg card-back border-2 border-white/80 shadow-xl" />
                 <div className="absolute inset-0 translate-x-0.5 translate-y-0.5 rounded-lg card-back border-2 border-white/85 shadow-xl" />
@@ -964,7 +964,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
                 key={entry.play.playSeq}
                 style={
                   {
-                    zIndex: isActiveTop ? 28 : idx + 1,
+                    zIndex: isActiveTop ? tablePile.length + 10 : idx + 1,
                     '--from-x': entry.fromX,
                     '--from-y': entry.fromY,
                     '--from-rot': `${entry.rot * 1.6}deg`,
@@ -1015,7 +1015,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
           })}
 
           {!showDealing && tablePile.length > 0 && !lastPlay && (
-            <div className="z-30 px-3 py-1 rounded-full bg-black/65 border border-amber-400/70 text-amber-200 text-xs font-bold shadow-lg">
+            <div className="z-[60] px-3 py-1 rounded-full bg-black/65 border border-amber-400/70 text-amber-200 text-xs font-bold shadow-lg">
               新一轮 · 自由领出
             </div>
           )}
