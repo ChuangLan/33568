@@ -299,7 +299,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
     const validSet = new Set(myHand.map((c) => c.id));
     setSelectedIds((prev) => prev.filter((id) => validSet.has(id)));
     setHintIndex(0);
-  }, [myHand]);
+  }, [myHand, lastPlay?.playSeq]);
 
   // Countdown ticker + self-healing SYNC
   useEffect(() => {
