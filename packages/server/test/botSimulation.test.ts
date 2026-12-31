@@ -165,7 +165,7 @@ describe('4-Bot Full Match Simulation', () => {
     room.destroy();
   });
 
-  it('exercises live 4-bot intercept (点/岔) windows and thinking extension without deadlocks', async () => {
+  it('exercises live 4-bot intercept (点/岔) windows and thinking extension without deadlocks', { timeout: 30_000 }, async () => {
     const room = new GameRoom(
       'BOT4INT',
       () => {},

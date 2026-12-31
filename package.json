@@ -9,6 +9,7 @@
     "dev:web": "npm run dev --workspace=@poker33568/web",
     "test": "vitest run",
     "test:watch": "vitest",
+    "sim": "npm run sim --workspace=@poker33568/server --",
     "typecheck": "npm run typecheck --workspace=@poker33568/shared && npm run typecheck --workspace=@poker33568/server && npm run typecheck --workspace=@poker33568/web",
     "build": "npm run build --workspace=@poker33568/web && npm run build --workspace=@poker33568/server"
   },
