@@ -47,6 +47,7 @@ export interface SimResult {
   failure: Failure | null;
   /** Known issues that were seen but did not stop the game. */
   known: RuleId[];
+  /** Everything the phones did in the troubled part; the calm part follows from it. */
   inputs: Input[];
   /** Hash of every message the server sent. Equal hashes mean equal games. */
   fingerprint: string;
@@ -235,7 +236,7 @@ class Simulation {
   // --- Actions -------------------------------------------------------------------------------
 
   private act(index: number, action: Action): void {
-    this.inputs.push({ at: this.clock.now - this.start, phone: index, action });
+    if (!this.calm) this.inputs.push({ at: this.clock.now - this.start, phone: index, action });
     const phone = this.phones[index];
     if (action.do === 'connect') {
       this.connect(phone);
@@ -318,8 +319,12 @@ class Simulation {
 
   // --- Behaviour of the people ----------------------------------------------------------------
 
+  /** Plans something in the current part. What is still open when the calm part starts is dropped. */
   private after(ms: number, run: () => void): void {
-    this.clock.add(ms, run);
+    const { calm } = this;
+    this.clock.add(ms, () => {
+      if (calm === this.calm) run();
+    });
   }
 
   private openRoom(): void {
@@ -349,10 +354,8 @@ class Simulation {
     const { rng } = this;
     const slow = this.has('slow-player') && chance(rng, 0.15);
     const wait = slow ? between(rng, 5, 45) * SECOND : between(rng, 300, 3500);
-    const calm = this.calm;
     this.thinking.add(phone.index);
     this.after(wait, () => {
-      if (calm !== this.calm) return;
       this.thinking.delete(phone.index);
       const msg = phone.online && phone.snapshot ? decide(phone.snapshot, rng) : null;
       if (msg) this.tap(phone, msg);
@@ -396,7 +399,6 @@ class Simulation {
       if (!this.plan.troubles.includes(t)) return;
       const next = () =>
         this.after(between(rng, min, max) * SECOND, () => {
-          if (this.calm) return;
           run(pick(rng, this.phones));
           next();
         });
@@ -411,7 +413,7 @@ class Simulation {
       this.act(p.index, { do: 'close' });
       if (backAfter !== null) {
         this.after(backAfter * SECOND, () => {
-          if (!this.calm && !p.online && p.token) reconnect(p);
+          if (!p.online && p.token) reconnect(p);
         });
       }
     };

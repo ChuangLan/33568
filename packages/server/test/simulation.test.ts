@@ -15,6 +15,15 @@ describe('game simulator', () => {
     }
   });
 
+  it('plays the same game again from the recorded actions', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const plan = makePlan(seed);
+      const first = simulate(plan, { known: KNOWN_ISSUES });
+      const replay = simulate(plan, { known: KNOWN_ISSUES, replay: first.inputs });
+      expect(replay.fingerprint).toBe(first.fingerprint);
+    }
+  });
+
   it('restores the real clock and random numbers', () => {
     const { now } = Date;
     const { random } = Math;
