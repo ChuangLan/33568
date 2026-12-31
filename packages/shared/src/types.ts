@@ -75,6 +75,12 @@ export const DEFAULT_ROOM_CONFIG: RoomConfig = {
   extendSec: 0,
 };
 
+/**
+ * After each 岔/点 the 岔/点 button stays locked this long, so a late tap cannot hit the next action.
+ * The server adds it to the follow-up window and to the AI delay.
+ */
+export const INTERCEPT_COOLDOWN_MS = 1000;
+
 export type GamePhase =
   | 'LOBBY'
   | 'TRIBUTE_GIVE'

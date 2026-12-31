@@ -348,4 +348,63 @@ describe('GameRoom state machine', () => {
 
     room.destroy();
   });
+
+  /** Alice plays a 5, Bob 岔s it; Carol (human) and Dave (AI) can both 点 */
+  function startChain() {
+    vi.useFakeTimers();
+    const room = new GameRoom('TESTCD', () => {}, {
+      mode: 'SOLO',
+      deckMode: 'DOUBLE',
+      interceptWindowSec: 3,
+      turnTimeoutSec: 30,
+    });
+    const alice = room.addPlayer('Alice');
+    const bob = room.addPlayer('Bob');
+    const carol = room.addPlayer('Carol');
+    const dave = room.addPlayer('Dave', true);
+    bob.ready = true;
+    carol.ready = true;
+    room.startGame(alice.id);
+
+    room.currentTurnPlayerId = alice.id;
+    room.lastPlay = null;
+    alice.hand = [card('a5', 'H', 5), card('a9', 'D', 9)];
+    bob.hand = [card('b5a', 'S', 5), card('b5b', 'C', 5), card('b10', 'D', 10)];
+    carol.hand = [card('c5', 'D', 5), card('c7', 'H', 7)];
+    dave.hand = [card('d5', 'H', 5), card('d8', 'S', 8)];
+    room.handlePlayCards(alice.id, ['a5']);
+    room.handleIntercept(bob.id, room.lastPlay!.playSeq, ['b5a', 'b5b']);
+    expect(room.playSubPhase).toBe('INTERCEPT_CHAIN');
+    return { room, bob, carol, dave };
+  }
+
+  it('makes the AI wait out the 1s cooldown before a follow-up 点/岔', () => {
+    const { room, bob, dave } = startChain();
+    vi.advanceTimersByTime(1999);
+    expect(room.lastPlay!.playerId).toBe(bob.id);
+    vi.advanceTimersByTime(1);
+    expect(room.lastPlay!.playerId).toBe(dave.id);
+    expect(room.lastPlay!.interceptKind).toBe('DIAN');
+    room.destroy();
+  });
+
+  it('lets a player beat the AI to a follow-up 点 once the cooldown is over', () => {
+    const { room, carol } = startChain();
+    vi.advanceTimersByTime(1500);
+    room.handleIntercept(carol.id, room.lastPlay!.playSeq, ['c5']);
+    vi.advanceTimersByTime(1000);
+    expect(room.lastPlay!.playerId).toBe(carol.id);
+    room.destroy();
+  });
+
+  it('keeps the full 3s follow-up window after the 1s cooldown', () => {
+    const { room, bob, dave } = startChain();
+    dave.hand = [card('d8', 'S', 8)];
+    vi.advanceTimersByTime(3999);
+    expect(room.playSubPhase).toBe('INTERCEPT_CHAIN');
+    vi.advanceTimersByTime(1);
+    expect(room.playSubPhase).toBe('TURN_NORMAL');
+    expect(room.currentTurnPlayerId).toBe(bob.id);
+    room.destroy();
+  });
 });

@@ -179,7 +179,7 @@ describe('4-Bot Full Match Simulation', () => {
         enableExtend: true,
         turnTimeoutSec: 0,
       },
-      { botDelayMs: 10 }
+      { botDelayMs: 10, interceptCooldownMs: 0 }
     );
 
     const b1 = room.addPlayer('点岔AI-1', true);

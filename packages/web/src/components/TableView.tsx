@@ -6,6 +6,7 @@ import {
   findPlayableIntercepts,
   formatRank,
   groupHandWithSpecials,
+  INTERCEPT_COOLDOWN_MS,
   PublicPlayer,
   Rank,
   RoomSnapshot,
@@ -433,7 +434,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
     const seq = lastPlay.playSeq;
     const timer = window.setTimeout(() => {
       setCdClearedForSeq(seq);
-    }, 1000);
+    }, INTERCEPT_COOLDOWN_MS);
     return () => window.clearTimeout(timer);
   }, [phase, playSubPhase, lastPlay?.playSeq]);
 
