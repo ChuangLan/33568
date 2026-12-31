@@ -85,6 +85,15 @@ export function AdminModal({ open, onClose }: AdminModalProps) {
     }
   }, [open, fetchAll]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const handleCloseRoom = async (roomId: string) => {
@@ -100,8 +109,14 @@ export function AdminModal({ open, onClose }: AdminModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-2xl max-h-[88vh] bg-slate-950 border border-emerald-700 rounded-2xl flex flex-col shadow-2xl overflow-hidden text-white">
+    <div
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl max-h-[88vh] bg-slate-950 border border-emerald-700 rounded-2xl flex flex-col shadow-2xl overflow-hidden text-white"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
           <div>

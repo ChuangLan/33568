@@ -301,6 +301,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [summaryMinimized, setSummaryMinimized] = useState(false);
+  const [cdClearedForSeq, setCdClearedForSeq] = useState<number | null>(null);
   const [lastDealtRound, setLastDealtRound] = useState(0);
   const [tablePile, setTablePile] = useState<ScatteredPlay[]>([]);
   const [voiceOn, setVoiceOn] = useState(() => isVoiceEnabled());
@@ -334,6 +335,27 @@ export function TableView({ snapshot, send }: TableViewProps) {
       setSummaryMinimized(false);
     }
   }, [isSettlementPhase, phase, snapshot.roundNumber]);
+
+  // Close topmost modal/overlay on Escape
+  useEffect(() => {
+    const isSettlementModalOpen = isSettlementPhase && Boolean(lastRoundSummary) && !summaryMinimized;
+    if (!kickModalOpen && !historyOpen && !menuOpen && !isSettlementModalOpen) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (kickModalOpen) {
+        setKickModalOpen(false);
+      } else if (historyOpen) {
+        setHistoryOpen(false);
+      } else if (menuOpen) {
+        setMenuOpen(false);
+      } else if (isSettlementModalOpen) {
+        setSummaryMinimized(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [kickModalOpen, historyOpen, menuOpen, isSettlementPhase, lastRoundSummary, summaryMinimized]);
 
   // Responsive orientation & WeChat compact-landscape detection
   useEffect(() => {
@@ -392,11 +414,34 @@ export function TableView({ snapshot, send }: TableViewProps) {
     phase === 'PLAYING' && playSubPhase === 'TURN_NORMAL' && currentTurnPlayerId === myPlayerId;
   const canPass = isMyNormalTurn && lastPlay !== null && lastPlay.playerId !== myPlayerId;
 
+  const isInterceptSubPhase =
+    playSubPhase === 'INTERCEPT_WINDOW' || playSubPhase === 'INTERCEPT_CHAIN';
   const hasSkippedIntercept = skippedInterceptPlayerIds?.includes(myPlayerId) ?? false;
+
+  // 1s cooldown on consecutive intercept windows (INTERCEPT_CHAIN) to prevent accidental "点" after a late "岔" tap
+  const interceptCdActive =
+    phase === 'PLAYING' &&
+    playSubPhase === 'INTERCEPT_CHAIN' &&
+    lastPlay !== null &&
+    cdClearedForSeq !== lastPlay.playSeq;
+
+  useEffect(() => {
+    if (phase !== 'PLAYING' || playSubPhase !== 'INTERCEPT_CHAIN' || !lastPlay) {
+      setCdClearedForSeq(null);
+      return;
+    }
+    const seq = lastPlay.playSeq;
+    const timer = window.setTimeout(() => {
+      setCdClearedForSeq(seq);
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [phase, playSubPhase, lastPlay?.playSeq]);
 
   const myIntercepts = useMemo(() => {
     if (
       phase !== 'PLAYING' ||
+      !isInterceptSubPhase ||
+      isMyNormalTurn ||
       !lastPlay ||
       interceptClosed ||
       hasSkippedIntercept ||
@@ -406,7 +451,20 @@ export function TableView({ snapshot, send }: TableViewProps) {
       return [];
     }
     return findPlayableIntercepts(myHand, lastPlay.combo, playSubPhase === 'INTERCEPT_CHAIN');
-  }, [phase, lastPlay, interceptClosed, hasSkippedIntercept, myPlayerId, myHand, playSubPhase]);
+  }, [
+    phase,
+    isInterceptSubPhase,
+    isMyNormalTurn,
+    lastPlay,
+    interceptClosed,
+    hasSkippedIntercept,
+    myPlayerId,
+    myHand,
+    playSubPhase,
+  ]);
+
+  const showInterceptActions =
+    isInterceptSubPhase && !isMyNormalTurn && myIntercepts.length > 0 && lastPlay !== null;
 
   const { opponentEntries, anchorByPlayerId } = useMemo(() => {
     const myIdx = players.findIndex((p) => p.id === myPlayerId);
@@ -1136,7 +1194,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
           isMobileLandscape ? 'pt-0.5' : 'pt-1',
           isMyNormalTurn
             ? 'border-t-2 border-amber-400/85 shadow-[0_-8px_28px_rgba(251,191,36,0.22)]'
-            : myIntercepts.length > 0
+            : showInterceptActions
               ? 'border-t-2 border-rose-400/85 shadow-[0_-8px_24px_rgba(244,63,94,0.2)]'
               : '',
         ].join(' ')}
@@ -1154,7 +1212,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
             isMobileLandscape ? 'mb-1.5 min-h-[40px]' : 'mb-2 min-h-[44px]',
           ].join(' ')}
         >
-          {myIntercepts.length > 0 && lastPlay && (
+          {showInterceptActions ? (
             <>
               <button
                 type="button"
@@ -1165,21 +1223,21 @@ export function TableView({ snapshot, send }: TableViewProps) {
               </button>
               <button
                 type="button"
-                onClick={() =>
+                disabled={interceptCdActive}
+                onClick={() => {
+                  if (interceptCdActive) return;
                   send({
                     type: 'INTERCEPT',
                     playSeq: lastPlay.playSeq,
                     cardIds: myIntercepts[0].map((c) => c.id),
-                  })
-                }
-                className="min-h-[42px] px-6 py-1.5 rounded-full bg-rose-500 hover:bg-rose-400 active:scale-95 text-white font-black text-sm sm:text-base shadow-lg shadow-rose-950/60 border border-rose-300"
+                  });
+                }}
+                className="min-h-[42px] px-6 py-1.5 rounded-full bg-rose-500 hover:bg-rose-400 active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed disabled:active:scale-100 text-white font-black text-sm sm:text-base shadow-lg shadow-rose-950/60 border border-rose-300"
               >
-                ⚡ {lastPlay.combo.type === 'SINGLE' ? '岔！' : '点！'}
+                {interceptCdActive ? '⏳' : '⚡'} {lastPlay.combo.type === 'SINGLE' ? '岔！' : '点！'}
               </button>
             </>
-          )}
-
-          {isMyNormalTurn && (
+          ) : isMyNormalTurn ? (
             <>
               <button
                 type="button"
@@ -1217,7 +1275,7 @@ export function TableView({ snapshot, send }: TableViewProps) {
                 出牌 {selectedIds.length > 0 ? `(${selectedIds.length})` : ''}
               </button>
             </>
-          )}
+          ) : null}
         </div>
 
         {/* Quick one-tap bomb & combo pills in portrait multi-row mode */}

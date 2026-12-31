@@ -1,4 +1,5 @@
 import { HistoryEvent, RoomSnapshot } from '@poker33568/shared';
+import { useEffect } from 'react';
 
 interface HistoryModalProps {
   snapshot: RoomSnapshot;
@@ -29,14 +30,29 @@ function kindBadge(ev: HistoryEvent): { label: string; cls: string } {
 }
 
 export function HistoryModal({ snapshot, open, onClose }: HistoryModalProps) {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const events = snapshot.recentHistory ?? [];
   const exportUrlBase = `/api/history/${encodeURIComponent(snapshot.historyRecordId)}`;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-lg max-h-[85vh] bg-emerald-950 border border-emerald-700 rounded-2xl flex flex-col shadow-2xl overflow-hidden">
+    <div
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-lg max-h-[85vh] bg-emerald-950 border border-emerald-700 rounded-2xl flex flex-col shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <div className="px-4 py-3 border-b border-emerald-800 flex items-center justify-between">
           <div>
