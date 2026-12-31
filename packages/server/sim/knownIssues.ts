@@ -20,7 +20,7 @@ export const KNOWN_ISSUES: KnownIssue[] = [
   {
     rule: 'offline-autoplay',
     match: /was offline before the game/,
-    note: 'A player who goes offline before the start is not played by the AI, so each turn waits 30 s',
+    note: 'A player who goes offline before the start is not played by the AI, so everybody waits at each of their turns',
   },
   {
     rule: 'auto-pass-fair',
