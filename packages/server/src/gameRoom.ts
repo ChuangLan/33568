@@ -18,6 +18,7 @@ import {
   getSoloPointsTable,
   HistoryEvent,
   HistoryEventKind,
+  INTERCEPT_COOLDOWN_MS,
   InterceptKind,
   isInterceptableCombo,
   NegotiateMessage,
@@ -140,13 +141,18 @@ export class GameRoom {
   private onHistoryFlush?: (record: RoomHistoryRecord) => void;
   private botCounter = 0;
   private botDelayMs: number;
+  private interceptCooldownMs: number;
   private dealAnimEndsAt = 0;
 
   constructor(
     roomId: string,
     onBroadcast: BroadcastFn,
     initialConfig?: Partial<RoomConfig>,
-    options?: { botDelayMs?: number; onHistoryFlush?: (record: RoomHistoryRecord) => void }
+    options?: {
+      botDelayMs?: number;
+      interceptCooldownMs?: number;
+      onHistoryFlush?: (record: RoomHistoryRecord) => void;
+    }
   ) {
     this.roomId = roomId;
     this.createdAt = Date.now();
@@ -156,6 +162,7 @@ export class GameRoom {
     this.onBroadcast = onBroadcast;
     this.onHistoryFlush = options?.onHistoryFlush;
     this.botDelayMs = options?.botDelayMs ?? 1000;
+    this.interceptCooldownMs = options?.interceptCooldownMs ?? INTERCEPT_COOLDOWN_MS;
   }
 
   touchActivity(): void {
@@ -1222,7 +1229,9 @@ export class GameRoom {
       if (this.checkAndFinalizeRound()) return;
     }
 
-    this.startPhaseTimeout(this.config.interceptWindowSec || 3, () => {
+    // Players cannot act during the cooldown, so add it on top of the full window
+    const chainWindowSec = (this.config.interceptWindowSec || 3) + this.interceptCooldownMs / 1000;
+    this.startPhaseTimeout(chainWindowSec, () => {
       if (this.phase === 'PLAYING' && this.playSubPhase === 'INTERCEPT_CHAIN' && this.lastPlay) {
         this.resolveTrickWinner(this.lastPlay.playerId);
       }
@@ -1532,6 +1541,9 @@ export class GameRoom {
       this.dealAnimEndsAt > now
     ) {
       delayMs = (this.dealAnimEndsAt - now) + this.botDelayMs;
+    } else if (this.phase === 'PLAYING' && this.playSubPhase === 'INTERCEPT_CHAIN') {
+      // AI waits out the cooldown too, otherwise it acts just as the players' button unlocks
+      delayMs = this.interceptCooldownMs + this.botDelayMs;
     }
 
     this.botTimer = setTimeout(() => {
