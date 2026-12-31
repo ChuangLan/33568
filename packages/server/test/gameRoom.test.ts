@@ -226,4 +226,126 @@ describe('GameRoom state machine', () => {
     );
     matchRoom.destroy();
   });
+
+  it('defaults botDelayMs to 1000ms and waits dealAnim (2300ms) + 1000ms for first-turn AI leader', () => {
+    vi.useFakeTimers();
+    const room = new GameRoom('TEST07', () => {}, {
+      mode: 'SOLO',
+      deckMode: 'SINGLE',
+      interceptWindowSec: 0,
+      turnTimeoutSec: 0,
+    });
+    const b1 = room.addPlayer('Bot1', true);
+    b1.isHost = true;
+    room.addPlayer('Bot2', true);
+
+    room.startGame(b1.id);
+    const firstLeaderId = room.currentTurnPlayerId!;
+    expect(room.lastPlay).toBeNull();
+
+    // First-turn AI leader must wait 2300ms (deal animation) + 1000ms (botDelayMs) = 3300ms
+    vi.advanceTimersByTime(3299);
+    expect(room.lastPlay).toBeNull();
+    expect(room.currentTurnPlayerId).toBe(firstLeaderId);
+
+    vi.advanceTimersByTime(1);
+    expect(room.lastPlay).not.toBeNull();
+    expect(room.lastPlay!.playerId).toBe(firstLeaderId);
+
+    // Subsequent AI action waits default botDelayMs = 1000ms
+    const secondPlayerId = room.currentTurnPlayerId!;
+    const prevPlaySeq = room.lastPlay!.playSeq;
+    const prevPassedSize = room.passedPlayerIds.size;
+
+    vi.advanceTimersByTime(999);
+    expect(room.currentTurnPlayerId).toBe(secondPlayerId);
+    expect(room.lastPlay?.playSeq).toBe(prevPlaySeq);
+    expect(room.passedPlayerIds.size).toBe(prevPassedSize);
+
+    vi.advanceTimersByTime(1);
+    // Second bot either played (new playSeq), passed (new trick/passedPlayerIds), or ended the round
+    const acted =
+      room.lastPlay === null ||
+      room.lastPlay.playSeq !== prevPlaySeq ||
+      room.passedPlayerIds.size !== prevPassedSize ||
+      room.phase !== 'PLAYING';
+    expect(acted).toBe(true);
+    room.destroy();
+
+    // Explicit botDelayMs: 0 remains instant (no deal animation wait)
+    const fastRoom = new GameRoom(
+      'TEST07_FAST',
+      () => {},
+      {
+        mode: 'SOLO',
+        deckMode: 'SINGLE',
+        interceptWindowSec: 0,
+        turnTimeoutSec: 0,
+      },
+      { botDelayMs: 0 }
+    );
+    const fb1 = fastRoom.addPlayer('FastBot1', true);
+    fb1.isHost = true;
+    fastRoom.addPlayer('FastBot2', true);
+    fastRoom.startGame(fb1.id);
+
+    vi.advanceTimersByTime(0);
+    expect(fastRoom.lastPlay).not.toBeNull();
+    fastRoom.destroy();
+  });
+
+  it('sets interceptClosed to true when INTERCEPT_WINDOW expires or all skip into TURN_NORMAL', () => {
+    vi.useFakeTimers();
+    const room = new GameRoom('TEST08', () => {}, {
+      mode: 'SOLO',
+      deckMode: 'SINGLE',
+      interceptWindowSec: 3,
+      turnTimeoutSec: 30,
+    });
+    const p1 = room.addPlayer('Alice');
+    const p2 = room.addPlayer('Bob');
+    const p3 = room.addPlayer('Carol');
+    p2.ready = true;
+    p3.ready = true;
+    room.startGame(p1.id);
+
+    // Deterministic hands: Alice plays 5, Bob has pair of 5s and pair of 6s
+    room.currentTurnPlayerId = p1.id;
+    room.lastPlay = null;
+    p1.hand = [card('h5', 'H', 5), card('h6', 'H', 6), card('d9', 'D', 9)];
+    p2.hand = [card('s5', 'S', 5), card('c5', 'C', 5), card('s6', 'S', 6), card('c6', 'C', 6), card('d10', 'D', 10)];
+    p3.hand = [card('h7', 'H', 7), card('h8', 'H', 8)];
+
+    // 1. Timer expiry: INTERCEPT_WINDOW -> TURN_NORMAL must close intercept
+    room.handlePlayCards(p1.id, ['h5']);
+    expect(room.playSubPhase).toBe('INTERCEPT_WINDOW');
+    expect(room.interceptClosed).toBe(false);
+
+    vi.advanceTimersByTime(3000);
+    expect(room.playSubPhase).toBe('TURN_NORMAL');
+    expect(room.interceptClosed).toBe(true);
+    expect(room.currentTurnPlayerId).toBe(p2.id);
+    expect(() => room.handleIntercept(p2.id, room.lastPlay!.playSeq, ['s5', 'c5'])).toThrow(
+      '该手牌的点/岔机会已关闭'
+    );
+
+    // 2. Skip intercept: when all eligible players skip, INTERCEPT_WINDOW -> TURN_NORMAL must close intercept
+    room.handlePass(p2.id);
+    room.handlePass(p3.id);
+    expect(room.currentTurnPlayerId).toBe(p1.id);
+    expect(room.lastPlay).toBeNull();
+
+    room.handlePlayCards(p1.id, ['h6']);
+    expect(room.playSubPhase).toBe('INTERCEPT_WINDOW');
+    expect(room.interceptClosed).toBe(false);
+
+    room.handleSkipIntercept(p2.id, room.lastPlay!.playSeq);
+    expect(room.playSubPhase).toBe('TURN_NORMAL');
+    expect(room.interceptClosed).toBe(true);
+    expect(() => room.handleIntercept(p2.id, room.lastPlay!.playSeq, ['s6', 'c6'])).toThrow(
+      '该手牌的点/岔机会已关闭'
+    );
+
+    room.destroy();
+  });
 });

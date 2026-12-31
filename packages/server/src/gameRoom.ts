@@ -140,6 +140,7 @@ export class GameRoom {
   private onHistoryFlush?: (record: RoomHistoryRecord) => void;
   private botCounter = 0;
   private botDelayMs: number;
+  private dealAnimEndsAt = 0;
 
   constructor(
     roomId: string,
@@ -154,7 +155,7 @@ export class GameRoom {
     this.config = { ...DEFAULT_ROOM_CONFIG, ...initialConfig };
     this.onBroadcast = onBroadcast;
     this.onHistoryFlush = options?.onHistoryFlush;
-    this.botDelayMs = options?.botDelayMs ?? 550;
+    this.botDelayMs = options?.botDelayMs ?? 1000;
   }
 
   touchActivity(): void {
@@ -335,6 +336,7 @@ export class GameRoom {
 
     if (wasInGame) {
       this.clearTimers();
+      this.dealAnimEndsAt = 0;
       this.flushHistory('HOST_END', Date.now());
       this.phase = 'LOBBY';
       this.playSubPhase = 'TURN_NORMAL';
@@ -502,6 +504,7 @@ export class GameRoom {
     const req = this.getPlayer(requesterId);
     if (!req?.isHost) throw new Error('只有房主可以结束游戏');
     this.clearTimers();
+    this.dealAnimEndsAt = 0;
     this.touchActivity();
     this.flushHistory('HOST_END', Date.now());
     this.phase = 'LOBBY';
@@ -536,6 +539,7 @@ export class GameRoom {
 
   private startRound(): void {
     this.clearTimers();
+    this.dealAnimEndsAt = this.botDelayMs > 0 ? Date.now() + 2300 : 0;
     this.roundNumber += 1;
     this.finishOrder = [];
     this.lastPlay = null;
@@ -1076,6 +1080,7 @@ export class GameRoom {
         // Defensive recovery if intercept window callback ever fails
         if (this.phase === 'PLAYING' && this.playSubPhase === 'INTERCEPT_WINDOW') {
           this.playSubPhase = 'TURN_NORMAL';
+          this.interceptClosed = true;
           this.extendNotice = false;
           this.scheduleTurnTimer();
           this.broadcast();
@@ -1131,8 +1136,8 @@ export class GameRoom {
       this.startPhaseTimeout(this.config.interceptWindowSec, () => {
         if (this.phase === 'PLAYING' && this.playSubPhase === 'INTERCEPT_WINDOW') {
           this.playSubPhase = 'TURN_NORMAL';
+          this.interceptClosed = true;
           this.extendNotice = false;
-          // Note: interceptClosed stays false until next player plays or passes (Rule 5.3.3)
           this.scheduleTurnTimer();
           this.broadcast();
           this.scheduleBotOrAutoAction();
@@ -1254,6 +1259,7 @@ export class GameRoom {
       }
       if (this.playSubPhase === 'INTERCEPT_WINDOW') {
         this.playSubPhase = 'TURN_NORMAL';
+        this.interceptClosed = true;
         this.scheduleTurnTimer();
         this.broadcast();
         this.scheduleBotOrAutoAction();
@@ -1293,6 +1299,7 @@ export class GameRoom {
         this.resolveTrickWinner(this.lastPlay.playerId);
       } else if (this.playSubPhase === 'INTERCEPT_WINDOW') {
         this.playSubPhase = 'TURN_NORMAL';
+        this.interceptClosed = true;
         this.scheduleTurnTimer();
         this.broadcast();
         this.scheduleBotOrAutoAction();
@@ -1516,6 +1523,17 @@ export class GameRoom {
       this.botTimer = null;
     }
 
+    let delayMs = this.botDelayMs;
+    const now = Date.now();
+    if (
+      this.phase === 'PLAYING' &&
+      this.playSubPhase === 'TURN_NORMAL' &&
+      this.lastPlay === null &&
+      this.dealAnimEndsAt > now
+    ) {
+      delayMs = (this.dealAnimEndsAt - now) + this.botDelayMs;
+    }
+
     this.botTimer = setTimeout(() => {
       this.botTimer = null;
       try {
@@ -1523,7 +1541,7 @@ export class GameRoom {
       } catch (err) {
         console.error(`[GameRoom ${this.roomId}] botTimer error:`, err);
       }
-    }, this.botDelayMs);
+    }, delayMs);
   }
 
   /** Exposed for deterministic fast simulation in tests */
